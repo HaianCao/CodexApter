@@ -33,7 +33,27 @@ Codex speaks the Responses API. CodexApter connects it to any provider that offe
 curl -fsSL https://raw.githubusercontent.com/HaianCao/CodexApter/main/scripts/install.sh | bash
 ```
 
-Requires Python 3.11+ (Windows can install it for you). the official Codex CLI is installed if missing. No administrator rights or `sudo`. Run the same command again to update. Details, options and uninstall: [Installation](https://haiancao.github.io/CodexApter/install.html).
+Requires Python 3.11+ (Windows can install it for you). The official Codex CLI is installed if missing. No administrator rights or `sudo`.
+
+## Update
+
+Run the **same install command again**. Your providers and API keys are kept, and the new version is checked before it replaces the current one, so a failed update leaves `codex-ca` working.
+
+## Uninstall
+
+**Windows** (PowerShell):
+
+```powershell
+& ([scriptblock]::Create((irm "https://raw.githubusercontent.com/HaianCao/CodexApter/main/scripts/uninstall.ps1")))
+```
+
+**Linux / macOS**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/HaianCao/CodexApter/main/scripts/uninstall.sh | bash
+```
+
+This removes CodexApter and its `PATH` entries, not the official Codex CLI. Your settings and keys are kept unless you choose to delete them (Windows asks; on Linux/macOS add `-s -- --delete-data` after `bash`). Options: [Installation](https://haiancao.github.io/CodexApter/install.html).
 
 ## Use
 
