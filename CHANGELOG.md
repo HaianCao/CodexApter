@@ -3,6 +3,14 @@
 All notable changes to CodexApter are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- Simpler setup page: one column, four essential fields (tested provider, base URL, API key, API type) and every optional setting in one collapsed **More settings** section. The add-provider form opens by itself on first run, and empty provider controls are hidden.
+
+### Added
+- Documentation site (GitHub Pages) with quick start, installation, setup page guide, optional settings, commands, connections, retries, configuration file, troubleshooting and security. The README is now a short overview that links to it.
+
 ## [0.3.1] - 2026-11-11
 
 Still uses Protoverta 0.4.0.
