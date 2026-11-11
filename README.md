@@ -58,7 +58,7 @@ This removes CodexApter and its `PATH` entries, not the official Codex CLI. Your
 ## Use
 
 1. Open a **new** terminal and run `codex-ca`. The setup page opens in your browser.
-2. Pick a tested provider (OpenRouter, NVIDIA NIM, TokenHarbor, AgentRouter) or paste your own base URL, paste the API key, and select **Save provider**.
+2. Select **＋ Add**, paste your provider's base URL and API key, choose the API type, and select **Save provider**. Addresses of the tested providers (OpenRouter, NVIDIA NIM, TokenHarbor, AgentRouter): [Tested providers](https://haiancao.github.io/CodexApter/setup-page.html#tested-providers).
 3. Pick a model and select **Run Codex**.
 
 <p align="center"><img src="docs/images/setup-page.png" width="640" alt="CodexApter setup page"></p>

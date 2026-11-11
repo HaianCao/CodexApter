@@ -6,7 +6,7 @@ All notable changes to CodexApter are listed here. The format follows
 ## [Unreleased]
 
 ### Changed
-- Simpler setup page: one column, four essential fields (tested provider, base URL, API key, API type) and every optional setting in one collapsed **More settings** section. The add-provider form opens by itself on first run, and empty provider controls are hidden.
+- Simpler setup page: one column, three essential fields (base URL, API key, API type) and every optional setting in one collapsed **More settings** section. The tested-provider picker is gone: select **Add** and paste the base URL (the tested providers' addresses are in the documentation). Empty provider controls are hidden.
 
 ### Added
 - Documentation site (GitHub Pages) with quick start, installation, setup page guide, optional settings, commands, connections, retries, configuration file, troubleshooting and security. The README is now a short overview that links to it.
