@@ -10,6 +10,7 @@ All notable changes to CodexApter are listed here. The format follows
 - The setup form opens by itself when nothing is configured, the model step appears once a provider exists, and rarely used options moved to **Advanced gateway options**. Technical notes that did not help were removed, errors stay visible next to the model list, and missing keys are pointed out.
 
 ### Fixed
+- When a provider's free allowance for the day is used up, the message appears at once instead of after many silent retries.
 - `codex-ca exec -- review` works on translated providers; it stopped at an unknown `--web-search` option.
 - Conversations with several pictures or a large PDF no longer stop at 8 MB in gateway mode; the limit is now 32 MB.
 - A broken tool call, a repeated call ID or content from another provider no longer blocks a conversation on translated providers, and small provider deviations no longer end an answer.
