@@ -9,12 +9,8 @@ only and has its own [security policy](https://github.com/HaianCao/Protoverta/bl
 
 ## Supported versions
 
-Security fixes are released for the latest minor version only.
-
-| Version | Supported |
-|---|---|
-| 0.2.x | Yes |
-| Older versions | No — update with the installer command |
+Security fixes are released for the latest version only. Update by accepting the
+offer when `codex-ca` starts, or by running the installer command again.
 
 ## Reporting a vulnerability
 
