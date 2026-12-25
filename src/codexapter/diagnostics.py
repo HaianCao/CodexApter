@@ -1,3 +1,5 @@
+"""The live checks behind ``codex-ca doctor``."""
+
 from __future__ import annotations
 
 import json

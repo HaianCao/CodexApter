@@ -1,3 +1,6 @@
+"""Errors whose text is shown to the user."""
+
+
 class AdapterError(Exception):
     """Expected error that can be presented without a traceback."""
 

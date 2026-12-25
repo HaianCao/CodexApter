@@ -1,3 +1,5 @@
+"""API keys, kept in a ``.env`` file next to ``config.toml``."""
+
 from __future__ import annotations
 
 import json
