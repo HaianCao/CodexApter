@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import select
 import socket
 import threading
@@ -35,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Self
 from urllib.parse import urlsplit
 
-from protoverta.error_classes import RetryPolicy, classify, describe
+from protoverta.error_classes import RetryPolicy, classify, describe, error_detail
 from protoverta.retry import RetryState, retry_after
 
 from .retry_log import RetryLog
@@ -75,6 +76,34 @@ _MESSAGES_ERROR_STATUS = {
 # Both CLIs wait about as long for a provider; the relay matches them.
 UPSTREAM_TIMEOUT_SECONDS = 600
 _CHUNK = 65536
+
+
+_PROMPT_TOO_LONG = re.compile(
+    r"context_length_exceeded|context (length|window)|maximum context|too many (input )?tokens|(prompt|input) is too long"
+)
+
+
+def _compactable_error(protocol: str, status: int | None, payload: bytes | str) -> bytes | None:
+    """The error in the words that make the CLI compact, or None when it is another failure.
+
+    Providers word a full context window in many ways. Claude Code and Codex
+    each recognize one, and otherwise repeat the same oversized request.
+    """
+    if status not in (None, 400, 413, 422):
+        return None
+    kind, message = error_detail(payload)
+    text = message.lower()
+    if kind != "context_length_exceeded" and (
+        not _PROMPT_TOO_LONG.search(text) or re.search(r"max_(completion_|output_)?tokens", text)
+    ):
+        return None
+    if protocol == "messages":
+        if message.lower().startswith("prompt is too long") or "prompt_too_long" in text:
+            return None  # Already in Claude Code's own words.
+        error = {"type": "invalid_request_error", "message": f"capability_rejected: prompt_too_long {message}"}
+        return json.dumps({"type": "error", "error": error}).encode()
+    error = {"type": "invalid_request_error", "code": "context_length_exceeded", "message": message}
+    return json.dumps({"error": error}).encode()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -269,6 +298,10 @@ class _Handler(BaseHTTPRequestHandler):
                     if retry(error_class, error.code, error.headers, reason):
                         continue
                     give_up(reason)
+                    compactable = _compactable_error(server.protocol, error.code, payload)
+                    if compactable is not None:
+                        self._send(400, {"Content-Type": "application/json"}, compactable, final=True)
+                        return
                     self._send(error.code, error.headers, payload, final=True)
                     return
                 except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
@@ -310,6 +343,10 @@ class _Handler(BaseHTTPRequestHandler):
             pass
 
     def _final_stream_failure(self, prefix: bytes, verdict: str, data: str) -> None:
+        compactable = _compactable_error(self.server.protocol, None, data) if verdict == "failed" else None
+        if compactable is not None:
+            self._send(400, {"Content-Type": "application/json"}, compactable, final=True)
+            return
         if self.server.protocol == "responses":
             # Codex reports a forwarded response.failed event itself.
             self._send(200, {"Content-Type": "text/event-stream"}, prefix, final=True)

@@ -85,7 +85,7 @@ def test_catalog_version_gate(tmp_path, monkeypatch):
             catalog_override(str(path), "vendor/model", ["codex"])
     monkeypatch.setattr(harness, "detect_version", lambda _: (0, 167, 0))
     assert catalog_override(str(path), "vendor/model", ["codex"])
-    for newer in ((0, 168, 0), (1, 0, 0)):
+    for newer in ((0, 181, 0), (1, 0, 0)):
         monkeypatch.setattr(harness, "detect_version", lambda _, value=newer: value)
         with pytest.warns(RuntimeWarning, match=harness.describe(newer)):
             assert catalog_override(str(path), "vendor/model", ["codex"])

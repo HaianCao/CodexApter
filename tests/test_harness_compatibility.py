@@ -129,7 +129,7 @@ def test_verified_versions_keep_schema_settings_silently(monkeypatch, version):
         assert "agents.enabled=false" in harness.cross_protocol_overrides(["fixture"])
 
 
-@pytest.mark.parametrize("version", [(0, 170, 2), (1, 0, 0)])
+@pytest.mark.parametrize("version", [(0, 180, 2), (1, 0, 0)])
 def test_newer_version_keeps_schema_settings_with_warning(monkeypatch, version):
     monkeypatch.setattr(harness, "detect_version", lambda _: version)
     with pytest.warns(RuntimeWarning, match=".".join(map(str, version))):

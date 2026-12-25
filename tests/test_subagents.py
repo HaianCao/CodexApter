@@ -33,7 +33,7 @@ def test_unknown_or_older_version_cannot_enable(monkeypatch, version):
         subagents.subagent_overrides([], "1", None, "fixture", {"policy": "selected"})
 
 
-@pytest.mark.parametrize("version", [(0, 168, 0), (1, 0, 0)])
+@pytest.mark.parametrize("version", [(0, 181, 0), (1, 0, 0)])
 def test_newer_unverified_version_warns_and_keeps_other_requirements(monkeypatch, version):
     monkeypatch.setattr(subagents, "detect_version", lambda _: version)
     with (

@@ -61,5 +61,6 @@ Keys are saved as `PROVIDER_ID_TOKEN=...` in the `.env` file, in plain text. Pro
 | `CODEX_CA_ENV_FILE` | Path of the `.env` key file. |
 | `CODEX_CA_MCP_CONFIG` | MCP servers for one launch ([Advanced](advanced.md#mcp-servers)). |
 | `CODEX_CA_MODEL_CATALOG` | Custom Codex model catalog ([Advanced](advanced.md#custom-model-catalog)). |
+| `CODEX_CA_AUTO_CATALOG` | `0` stops CodexApter from describing the session's model to Codex ([Advanced](advanced.md#custom-model-catalog)). |
 | `CODEX_CA_ENABLE_SUBAGENTS` | `1` enables one foreground subagent on translated routes ([Advanced](advanced.md#subagents)). |
 | `HTTPS_PROXY`, `NO_PROXY` | Reach providers through a proxy. |

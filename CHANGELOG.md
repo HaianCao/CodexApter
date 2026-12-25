@@ -10,6 +10,8 @@ All notable changes to CodexApter are listed here. The format follows
 - The setup form opens by itself when nothing is configured, the model step appears once a provider exists, and rarely used options moved to **Advanced gateway options**. Technical notes that did not help were removed, errors stay visible next to the model list, and missing keys are pointed out.
 
 ### Fixed
+- A conversation that outgrew the model's context window stayed stuck, because the provider's error was worded in a way Codex does not recognize. Codex now compacts it on your next message, in Direct mode too.
+- `codex-ca exec` uses the flags of Codex 0.180 instead of settings it warns about at every start. Codex 0.180.0 is now a tested release.
 - In Direct mode with automatic retry, a redirect from the provider could send the API key to another host. Redirects are now refused.
 - In Direct mode, a system proxy (`HTTP_PROXY`/`HTTPS_PROXY`) no longer captures Codex's local connection to the retry relay.
 - `codex-ca run -p NAME` uses that provider's own model instead of the default provider's model. **Save as default** now also remembers the model for the provider.
@@ -22,6 +24,7 @@ All notable changes to CodexApter are listed here. The format follows
 - Setup keeps the provider you just saved selected, and **Cancel** after **Add** keeps the previous selection.
 
 ### Added
+- Codex is now told about the session's model. The "Model metadata not found" warning is gone, subagents start on native Responses routes (Codex refused them for any model that is not OpenAI's), and `CODEX_CA_ENABLE_SUBAGENTS=1` no longer needs a hand-written catalog.
 - Documentation site (GitHub Pages) with quick start, installation, setup page guide, optional settings, commands, connections, retries, configuration file, troubleshooting and security. The README is now a short overview that links to it.
 
 ## [0.3.1] - 2026-11-11

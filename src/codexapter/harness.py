@@ -73,7 +73,7 @@ def _probe(prefix: tuple[str, ...], identity: tuple) -> tuple[int, int, int] | N
 # smoke, tool loops). The schema-scoped settings first observed in 0.166.0 are
 # kept for newer releases, which install and auto-update independently; those
 # run with a visible warning instead of failing or silently dropping settings.
-VERIFIED_VERSIONS = frozenset({(0, 166, 0), (0, 167, 0)})
+VERIFIED_VERSIONS = frozenset({(0, 166, 0), (0, 167, 0), (0, 180, 0)})
 MINIMUM_SCHEMA_VERSION = (0, 166, 0)
 
 
@@ -121,3 +121,41 @@ def cross_protocol_overrides(prefix: list[str]) -> list[str]:
             stacklevel=2,
         )
     return settings
+
+
+# ``codex exec`` 0.180 warns about these ``-c`` settings and names a flag for each.
+_EXEC_FLAGS_VERSION = (0, 180, 0)
+_EXEC_FLAGS = {
+    "model_reasoning_effort": ("--effort",),
+    "model_reasoning_summary": ("--reasoning-summary",),
+    "web_search": ("--web-search",),
+    "agents.enabled": ("--subagents", "--no-subagents"),
+}
+
+
+def exec_flags(prefix: list[str], overrides: list[str], extra: list[str]) -> tuple[list[str], list[str]]:
+    """Give ``codex exec`` its dedicated flags; returns the remaining overrides and the arguments.
+
+    A flag the user typed wins: Codex refuses the same flag twice.
+    """
+    if extra[:1] != ["exec"]:
+        return overrides, extra
+    version = detect_version(prefix)
+    if version is None or version < _EXEC_FLAGS_VERSION:
+        return overrides, extra
+    at = 2 if extra[1:2] in (["resume"], ["fork"], ["review"]) else 1
+    fresh = not {"resume", "fork", "review"}.intersection(extra)  # Options may precede the subcommand.
+    typed = {argument.split("=", 1)[0] for argument in extra}
+    kept: list[str] = []
+    flags: list[str] = []
+    for override in overrides:
+        key, value = override.split("=", 1)
+        names = _EXEC_FLAGS.get(key)
+        if names is None or (key == "agents.enabled" and not fresh):  # Only a new session takes that flag.
+            kept.append(override)
+        elif not typed.intersection(names):
+            if len(names) == 2:
+                flags.append(names[0] if value == "true" else names[1])
+            else:
+                flags += [names[0], value.strip('"')]
+    return kept, [*extra[:at], *flags, *extra[at:]]

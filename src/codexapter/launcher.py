@@ -47,6 +47,21 @@ def _retry_idle_ms(policy) -> int:
     return int((waits + 300) * 1000)
 
 
+def _described_models(config, provider, model, window, reasoning, prefix, token) -> Path | None:
+    """Tell Codex about the session's models (see ``auto_catalog``)."""
+    if provider.client_tool_search == "function":
+        return None  # That option relies on the tool search Codex offers for unknown models.
+    from .auto_catalog import automatic_catalog
+    from .catalog import cached_model_limits
+
+    windows = {model: window}
+    agent_model = provider.agent_models.get("default")
+    if agent_model and agent_model != model:
+        limits = cached_model_limits(config, provider, agent_model, token=token)
+        windows[agent_model] = limits.get("context_window_tokens")
+    return automatic_catalog(prefix, windows, reasoning)
+
+
 def build_invocation(
     config: Config,
     provider: Provider,
@@ -124,7 +139,8 @@ def build_invocation(
         # Codex's own quick request retries would multiply every cycle.
         overrides.append(f"model_providers.{codex_id}.request_max_retries=0")
         overrides.append(f"model_providers.{codex_id}.stream_idle_timeout_ms={_retry_idle_ms(policy)}")
-    overrides.extend(catalog_override(os.environ.get("CODEX_CA_MODEL_CATALOG"), model, prefix))
+    catalog = os.environ.get("CODEX_CA_MODEL_CATALOG")
+    overrides.extend(catalog_override(catalog, model, prefix))
     window = validate_model_limits(provider.model_limits).get("context_window")
     if window is None:
         # Not set on the provider: use the selected model's context window as
@@ -135,6 +151,11 @@ def build_invocation(
     if window is not None:
         # Codex otherwise falls back to generic metadata for unknown model IDs.
         overrides.append(f"model_context_window={window}")
+    if not catalog and not any("model_catalog_json" in argument for argument in extra):
+        described = _described_models(config, provider, model, window, reasoning, prefix, token)
+        if described is not None:
+            catalog = str(described)
+            overrides.append(f"model_catalog_json={toml_value(catalog, ensure_ascii=True)}")
     if provider.execution_mode == "gateway":
         from .harness import detect_version, schema_supported
 
@@ -152,12 +173,15 @@ def build_invocation(
             subagent_overrides(
                 prefix,
                 os.environ.get("CODEX_CA_ENABLE_SUBAGENTS"),
-                os.environ.get("CODEX_CA_MODEL_CATALOG"),
+                catalog,
                 model,
                 provider.agent_models,
             )
         )
     overrides.extend(agent_overrides(prefix, provider.agent_models, model, reasoning))
+    from .harness import exec_flags
+
+    overrides, extra = exec_flags(prefix, overrides, extra)
     argv = [*prefix, *[piece for setting in overrides for piece in ("-c", setting)], "-m", model, *extra]
     if any(not isinstance(arg, str) or "\0" in arg for arg in argv):
         raise LaunchError("CLI arguments must be strings without NUL characters.")
