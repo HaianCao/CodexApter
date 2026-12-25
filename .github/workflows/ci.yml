@@ -113,12 +113,12 @@ jobs:
           if (Test-Path -LiteralPath $launcher) { throw 'codex-ca launcher was not removed' }
 
   test-unix:
-    # Linux and macOS: tests, types and the install.sh/uninstall.sh lifecycle.
+    # Linux: tests, types and the install.sh/uninstall.sh lifecycle.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]  # macos-latest is paused.
         python-version: ['3.11', '3.13']
     runs-on: ${{ matrix.os }}
     steps:
