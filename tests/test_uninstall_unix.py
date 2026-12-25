@@ -3,12 +3,8 @@
 import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
-import pytest
-
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Unix uninstaller")
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "uninstall.sh"
 START, END = "# >>> codex-ca PATH >>>\n", "# <<< codex-ca PATH <<<\n"
 
