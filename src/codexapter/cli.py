@@ -5,10 +5,11 @@ import sys
 import warnings
 from pathlib import Path
 
-from .config import load
+from .config import cache_path, load
 from .diagnostics import doctor
 from .errors import AdapterError
 from .launcher import launch
+from .updates import App, offer_update
 from .web import serve
 
 _shown_notes: set[str] = set()
@@ -69,11 +70,23 @@ def _without_separator(items: list[str]) -> list[str]:
     return items[1:] if items[:1] == ["--"] else items
 
 
+_UPDATES = App("CodexApter", "codex-ca", "CODEX_CA_NO_UPDATE_CHECK", "-SkipCodexInstall")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     warnings.showwarning = _show_warning
     try:
+        if args.command != "config":  # The installer runs `config validate`.
+            code = offer_update(
+                _UPDATES,
+                cache_path().parent,
+                sys.argv[1:] if argv is None else argv,
+                ask=args.command in {None, "setup", "run", "resume"},
+            )
+            if code is not None:
+                return code
         config = load(args.config, allow_legacy_protocols=args.command == "setup")
         if args.command is None and not config.providers:
             print(
