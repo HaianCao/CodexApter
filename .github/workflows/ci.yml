@@ -35,9 +35,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      # The core comes from its GitHub release first, so the exact pin resolves without PyPI.
-      - name: Install the pinned Protoverta wheel
-        run: python -m pip install https://github.com/HaianCao/Protoverta/releases/download/v0.4.0/protoverta-0.4.0-py3-none-any.whl
+      - name: Install Protoverta
+        # Not released yet; the release wheel comes back with the next version.
+        run: python -m pip install git+https://github.com/HaianCao/Protoverta@125ca07c87fc7dd8d0ea428fa405e5ce7893df79
       - name: Install package and test dependencies
         run: python -m pip install -e ".[test]"
       - name: Run Python tests
@@ -129,8 +129,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - name: Install the pinned Protoverta wheel
-        run: python -m pip install https://github.com/HaianCao/Protoverta/releases/download/v0.4.0/protoverta-0.4.0-py3-none-any.whl
+      - name: Install Protoverta
+        # Not released yet; the release wheel comes back with the next version.
+        run: python -m pip install git+https://github.com/HaianCao/Protoverta@125ca07c87fc7dd8d0ea428fa405e5ce7893df79
       - name: Install package and test dependencies
         run: python -m pip install -e ".[test]"
       - name: Run Python tests
