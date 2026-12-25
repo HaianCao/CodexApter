@@ -30,7 +30,7 @@ This needs Codex CLI **0.166.0** or newer and the **Agent model policy** set to 
 
 ## Custom model catalog
 
-Codex knows only OpenAI's models. For any other model it warns about missing metadata and cannot start subagents, so CodexApter describes the session's model to it: Codex's own default instructions and tool profile, plus the context window the provider reports. The first launch after a Codex update takes about two seconds longer, while CodexApter reads those instructions from the installed Codex on this computer. Set `CODEX_CA_AUTO_CATALOG=0` to turn this off. A `model_catalog_json` in your own Codex settings is never replaced.
+Codex knows only OpenAI's models. For any other model it warns about missing metadata and cannot start subagents, so CodexApter describes the session's model to it: Codex's own default instructions and tool profile, plus the context window the provider reports. On Windows the advice to edit files with `apply_patch` is replaced by PowerShell commands, because Codex's `apply_patch` command loses all but the first line of a patch there. The first launch after a Codex update takes about two seconds longer, while CodexApter reads those instructions from the installed Codex on this computer. Set `CODEX_CA_AUTO_CATALOG=0` to turn this off. A `model_catalog_json` in your own Codex settings is never replaced.
 
 `CODEX_CA_MODEL_CATALOG` selects a Codex model catalog file you provide, matching the Codex CLI 0.166.0 `ModelInfo` schema and the exact model ID. Structure and version are checked; capabilities are not guessed.
 

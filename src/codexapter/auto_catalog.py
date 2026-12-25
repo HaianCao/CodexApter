@@ -34,6 +34,16 @@ _LIMIT = 1024 * 1024
 # What Codex assumes for an unknown model. Without a window it never compacts.
 _DEFAULT_WINDOW = 272_000
 _EFFORTS = ("low", "medium", "high")
+_PATCH_ADVICE = re.compile(r"^- Use the `apply_patch` tool to edit files.*$", re.MULTILINE)
+# Codex offers unknown models apply_patch as a shell command. On Windows that is
+# a batch file, which loses everything after the first line of the patch.
+_WINDOWS_ADVICE = (
+    "- Do not use `apply_patch`: on this Windows computer it cannot receive a patch of more than one line. "
+    "Edit files with PowerShell. Write a whole file by piping a single-quoted here-string to "
+    "`Set-Content -Encoding utf8 PATH`. Change part of a file with "
+    "`(Get-Content -Raw -Encoding utf8 PATH).Replace('old', 'new') | Set-Content -Encoding utf8 -NoNewline PATH`, "
+    "then check the result."
+)
 
 
 def _instructions(request: object) -> str | None:
@@ -131,6 +141,14 @@ def default_instructions(prefix: list[str], version: tuple[int, int, int], folde
     return found
 
 
+def adapt_to_system(instructions: str, *, windows: bool = os.name == "nt") -> str:
+    """Replace advice that cannot work on Windows; other systems keep Codex's text."""
+    if not windows:
+        return instructions
+    text, replaced = _PATCH_ADVICE.subn(lambda _: _WINDOWS_ADVICE, instructions)
+    return text if replaced else f"{instructions.rstrip()}\n\n{_WINDOWS_ADVICE}\n"
+
+
 def model_entry(model: str, instructions: str, window: int | None, effort: str) -> dict[str, Any]:
     efforts = (*_EFFORTS, effort) if effort in ("minimal", "xhigh", "max") else _EFFORTS
     window = window or _DEFAULT_WINDOW
@@ -179,6 +197,7 @@ def automatic_catalog(prefix: list[str], windows: dict[str, int | None], effort:
         instructions = default_instructions(prefix, version, folder)
         if not instructions:
             return None
+        instructions = adapt_to_system(instructions)
         entries = [model_entry(model, instructions, window, effort) for model, window in windows.items()]
         text = json.dumps({"models": entries}, ensure_ascii=False)
         path = folder / f"models-{hashlib.sha256(text.encode()).hexdigest()[:16]}.json"

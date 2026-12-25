@@ -39,7 +39,7 @@ def test_catalog_uses_the_installed_codex_instructions_and_asks_once(folder, mon
     path = auto_catalog.automatic_catalog(fake_codex(folder), {"vendor/m": 200000, "vendor/child": None}, "low")
     _, entry = load_catalog(str(path), "vendor/m")
     validate_native_entry(entry)
-    assert entry["base_instructions"] == PROMPT and entry["context_window"] == 200000
+    assert entry["base_instructions"] == auto_catalog.adapt_to_system(PROMPT) and entry["context_window"] == 200000
     assert load_catalog(str(path), "vendor/child")[1]["context_window"] == 272000
     monkeypatch.setattr(auto_catalog, "_probe", lambda _: pytest.fail("asked twice"))
     assert auto_catalog.automatic_catalog(["codex"], {"vendor/m": 200000, "vendor/child": None}, "low") == path
@@ -78,3 +78,12 @@ def test_only_the_leading_instructions_are_taken():
 def test_catalog_file_is_plain_json(folder):
     path = auto_catalog.automatic_catalog(fake_codex(folder), {"m": None}, "low")
     assert [entry["slug"] for entry in json.loads(path.read_text(encoding="utf-8"))["models"]] == ["m"]
+
+
+def test_only_windows_replaces_the_advice_that_cannot_work_there():
+    advice = "- Use the `apply_patch` tool to edit files (NEVER try `applypatch`): {...}"
+    text = f"You are Codex.\n\n- First.\n{advice}\n- Last."
+    assert auto_catalog.adapt_to_system(text, windows=False) == text
+    adapted = auto_catalog.adapt_to_system(text, windows=True)
+    assert advice not in adapted and "- First.\n- Do not use `apply_patch`" in adapted and adapted.endswith("\n- Last.")
+    assert "Set-Content" in auto_catalog.adapt_to_system("You are Codex.", windows=True)
