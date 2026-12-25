@@ -50,13 +50,11 @@ def test_invalid_model_limits_are_rejected(value):
 
 
 def test_reported_context_window_is_used_when_the_provider_sets_none(tmp_path, monkeypatch):
-    from codexapter import catalog
-
     config, provider = _config(tmp_path)
     monkeypatch.setattr(launcher.shutil, "which", lambda _: "codex.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic")
     monkeypatch.setattr(
-        catalog,
+        launcher,
         "cached_model_limits",
         lambda *_args, **_kwargs: {"context_window_tokens": 1_048_576, "max_output_tokens": None},
     )

@@ -77,7 +77,7 @@ def test_setup_api_collision_does_not_change_first_provider_key(tmp_path):
 
     with (
         patch.dict(os.environ, {"CODEX_CA_ENV_FILE": str(config.env_file), "TEST_A_TOKEN": "fixture-process-before"}),
-        patch("codexapter.web.ThreadingHTTPServer", side_effect=server_factory),
+        patch("codexapter.web.SetupHTTPServer", side_effect=server_factory),
         patch("codexapter.web.webbrowser.open", side_effect=opened.put),
     ):
         worker = threading.Thread(target=serve, args=(config,), daemon=True)

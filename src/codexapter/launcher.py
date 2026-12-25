@@ -1,3 +1,5 @@
+"""Start Codex with a provider, directly or through the local gateway."""
+
 from __future__ import annotations
 
 import os
@@ -8,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .agent_models import agent_overrides
+from .catalog import cached_model_limits
 from .command import command_prefix, foreground_child
 from .config import (
     Config,
@@ -25,7 +28,7 @@ from .config import (
 from .credentials import resolve_token
 from .errors import LaunchError
 from .gateway_options import runtime_options, session_options, validate_gateway_limits
-from .harness import cross_protocol_overrides
+from .harness import cross_protocol_overrides, detect_version, exec_flags, schema_supported
 from .mcp import codex_overrides, load_servers
 from .model_catalog import catalog_override
 from .provider_url import bypass_loopback_proxy
@@ -65,6 +68,51 @@ def _described_models(config, provider, model, window, reasoning, prefix, token)
     return automatic_catalog(prefix, windows, reasoning)
 
 
+def _check_provider(provider: Provider) -> str:
+    """Refuse settings the connection cannot carry; returns the checked base URL."""
+    base_url = validate_base_url(provider.base_url)
+    validate_auth_mode(provider.auth_mode, provider.execution_mode)
+    validate_client_tool_search(provider.client_tool_search, provider.protocol, provider.execution_mode)
+    validate_public_reasoning(provider.public_reasoning, provider.protocol, provider.execution_mode)
+    validate_capability_settings(
+        provider.capabilities_file, provider.require_verified_capabilities, provider.execution_mode
+    )
+    if provider.upstream_reasoning not in ("auto", "provider_default", "disabled", "openrouter_disabled") or (
+        provider.execution_mode != "gateway" and provider.upstream_reasoning not in ("auto", "provider_default")
+    ):
+        raise LaunchError("An explicit upstream reasoning policy requires gateway mode.")
+    return base_url
+
+
+def _child_environment(
+    config: Config,
+    provider: Provider,
+    token: str | None,
+    direct_url: str,
+    gateway_url: str | None,
+    gateway_token: str | None,
+) -> tuple[dict[str, str], str, str]:
+    """Codex's environment, the address it calls and the variable that holds its key."""
+    if not provider.auth_secret_ref:
+        raise LaunchError(f"Provider '{provider.id}' needs an API-key secret reference.")
+    key_name = config.secrets[provider.auth_secret_ref].env_var
+    if not key_name:
+        raise LaunchError(f"Provider '{provider.id}' has no environment variable for its API key.")
+    env = os.environ.copy()
+    if provider.execution_mode == "gateway":
+        if not gateway_url or not gateway_token:
+            raise LaunchError("Gateway mode requires a running local Protoverta gateway.")
+        env.pop(key_name, None)  # Only the gateway needs the provider's key.
+        env["CODEX_CA_GATEWAY_TOKEN"] = gateway_token
+        bypass_loopback_proxy(env)
+        return env, gateway_url.rstrip("/") + "/v1", "CODEX_CA_GATEWAY_TOKEN"
+    if provider.protocol != "responses" or provider.execution_mode not in {"direct", "auto"}:
+        raise LaunchError(f"Provider '{provider.id}' needs gateway mode for protocol '{provider.protocol}'.")
+    if token:
+        env[key_name] = token
+    return env, direct_url, key_name
+
+
 def build_invocation(
     config: Config,
     provider: Provider,
@@ -76,17 +124,8 @@ def build_invocation(
     gateway_token: str | None = None,
     relay_url: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
-    configured_base_url = validate_base_url(provider.base_url)
-    validate_auth_mode(provider.auth_mode, provider.execution_mode)
-    validate_client_tool_search(provider.client_tool_search, provider.protocol, provider.execution_mode)
-    validate_public_reasoning(provider.public_reasoning, provider.protocol, provider.execution_mode)
-    validate_capability_settings(
-        provider.capabilities_file, provider.require_verified_capabilities, provider.execution_mode
-    )
-    if provider.upstream_reasoning not in ("auto", "provider_default", "disabled", "openrouter_disabled") or (
-        provider.execution_mode != "gateway" and provider.upstream_reasoning not in ("auto", "provider_default")
-    ):
-        raise LaunchError("An explicit upstream reasoning policy requires gateway mode.")
+    """The command line and environment that start Codex with this provider."""
+    configured_base_url = _check_provider(provider)
     executable = shutil.which("codex")
     if not executable:
         raise LaunchError("Codex CLI was not found on PATH.")
@@ -95,33 +134,11 @@ def build_invocation(
     except ValueError as exc:
         raise LaunchError(str(exc)) from None
     token = resolve_token(config, provider)
-    env = os.environ.copy()
-    if provider.auth_secret_ref:
-        env_name = config.secrets[provider.auth_secret_ref].env_var
-        if token and env_name and provider.execution_mode != "gateway":
-            env[env_name] = token
-        elif provider.execution_mode == "gateway" and env_name:
-            env.pop(env_name, None)
-    if provider.execution_mode == "gateway":
-        if not gateway_url or not gateway_token:
-            raise LaunchError("Gateway mode requires a running local Protoverta gateway.")
-        env_name = "CODEX_CA_GATEWAY_TOKEN"
-        env[env_name] = gateway_token
-        base_url = gateway_url.rstrip("/") + "/v1"
+    env, base_url, env_name = _child_environment(
+        config, provider, token, relay_url or configured_base_url, gateway_url, gateway_token
+    )
+    if relay_url:
         bypass_loopback_proxy(env)
-    elif provider.protocol == "responses" and provider.execution_mode in {"direct", "auto"}:
-        base_url = relay_url or configured_base_url
-        if relay_url:
-            bypass_loopback_proxy(env)
-    else:
-        raise LaunchError(f"Provider '{provider.id}' needs gateway mode for protocol '{provider.protocol}'.")
-    if not provider.auth_secret_ref:
-        raise LaunchError(f"Provider '{provider.id}' needs an API-key secret reference.")
-    upstream_env_name = config.secrets[provider.auth_secret_ref].env_var
-    if not upstream_env_name:
-        raise LaunchError(f"Provider '{provider.id}' has no environment variable for its API key.")
-    if provider.execution_mode != "gateway":
-        env_name = upstream_env_name
     # These runtime overrides deliberately select the custom provider rather than
     # Codex's default ChatGPT/OpenAI provider. Config keys follow the official
     # Codex custom-provider schema; argv is passed as a list, never via a shell.
@@ -148,8 +165,6 @@ def build_invocation(
     if window is None:
         # Not set on the provider: use the selected model's context window as
         # the provider reports it in its model list (OpenRouter, TokenHarbor).
-        from .catalog import cached_model_limits
-
         window = cached_model_limits(config, provider, model, token=token).get("context_window_tokens")
     if window is not None:
         # Codex otherwise falls back to generic metadata for unknown model IDs.
@@ -159,13 +174,10 @@ def build_invocation(
         if described is not None:
             catalog = str(described)
             overrides.append(f"model_catalog_json={toml_value(catalog, ensure_ascii=True)}")
-    if provider.execution_mode == "gateway":
-        from .harness import detect_version, schema_supported
-
-        if schema_supported(detect_version(prefix)):
-            # Use the reviewed local catalog. An inherited remote catalog URL
-            # must not receive this session's temporary local credential.
-            overrides.append("features.api_key_model_discovery=false")
+    if provider.execution_mode == "gateway" and schema_supported(detect_version(prefix)):
+        # Use the reviewed local catalog. An inherited remote catalog URL
+        # must not receive this session's temporary local credential.
+        overrides.append("features.api_key_model_discovery=false")
     try:
         overrides.extend(codex_overrides(load_servers(os.environ.get("CODEX_CA_MCP_CONFIG"))))
     except ValueError as exc:
@@ -182,8 +194,6 @@ def build_invocation(
             )
         )
     overrides.extend(agent_overrides(prefix, provider.agent_models, model, reasoning))
-    from .harness import exec_flags
-
     overrides, extra = exec_flags(prefix, overrides, extra)
     argv = [*prefix, *[piece for setting in overrides for piece in ("-c", setting)], "-m", model, *extra]
     if any(not isinstance(arg, str) or "\0" in arg for arg in argv):
