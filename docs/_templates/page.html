@@ -1,0 +1,11 @@
+{% extends "!page.html" %}
+
+{#- Keep the theme's previous/next links; show only the copyright below them. -#}
+{% block footer %}
+{{ super().split('<div class="bottom-of-page">')[0] }}
+<div class="bottom-of-page">
+  <div class="left-details">
+    <div class="copyright">Copyright &#169; {{ copyright|e }}</div>
+  </div>
+</div>
+{% endblock footer %}

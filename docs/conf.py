@@ -24,6 +24,7 @@ myst_heading_anchors = 3
 copybutton_prompt_text = r"^\$ |^PS> "
 copybutton_prompt_is_regexp = True
 
+templates_path = ["_templates"]
 html_theme = "furo"
 html_title = f"CodexApter {release}"
 html_static_path = ["_static"]
