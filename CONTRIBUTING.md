@@ -24,7 +24,7 @@ Gateway tests need the pinned Protoverta release:
   real configuration; redirect `APPDATA` and `LOCALAPPDATA` for installer
   checks.
 - Never commit API keys or `.env` files.
-- Thirteen modules are shared verbatim with the other launcher (CodexApter and
+- Fourteen modules are shared verbatim with the other launcher (CodexApter and
   ClaudApter). Change both copies together; Protoverta's
   `scripts/check_launcher_sync.py` checks them.
 - Protocol conversion belongs in Protoverta, not in the launcher.
