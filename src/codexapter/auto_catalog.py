@@ -27,6 +27,7 @@ from typing import Any
 from .config import cache_path
 from .harness import _ESSENTIAL, describe, detect_version, schema_supported
 from .provider_url import bypass_loopback_proxy
+from .settings_store import atomic_bytes
 
 PROBE_SECONDS = 20
 _PROBE_MODEL = "codexapter-probe"
@@ -114,18 +115,6 @@ def _probe(prefix: list[str]) -> str | None:
     return _instructions(json.loads(captured[0])) if captured else None
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as target:
-            target.write(text)
-        os.replace(temporary, path)
-    except OSError:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
 def default_instructions(prefix: list[str], version: tuple[int, int, int], folder: Path) -> str | None:
     """Codex's own instructions for unknown models; probed once per Codex version."""
     cached = folder / f"instructions-{describe(version)}.txt"
@@ -137,7 +126,7 @@ def default_instructions(prefix: list[str], version: tuple[int, int, int], folde
         pass
     found = _probe(prefix)
     if found:
-        _write(cached, found)
+        atomic_bytes(cached, found.encode("utf-8"))
     return found
 
 
@@ -202,7 +191,7 @@ def automatic_catalog(prefix: list[str], windows: dict[str, int | None], effort:
         text = json.dumps({"models": entries}, ensure_ascii=False)
         path = folder / f"models-{hashlib.sha256(text.encode()).hexdigest()[:16]}.json"
         if not path.is_file():
-            _write(path, text)
+            atomic_bytes(path, text.encode("utf-8"))
         return path
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return None

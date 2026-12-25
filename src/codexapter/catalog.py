@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 import time
-import uuid
 from contextlib import nullcontext
 from http.client import HTTPException
 from pathlib import Path
@@ -20,7 +18,7 @@ from .connection_probe import UNREACHABLE, UNREADABLE_MODEL_LIST, USER_AGENT, fr
 from .credentials import resolve_token
 from .errors import DiscoveryError
 from .http_deadline import Deadline, DeadlineHTTPHandler, DeadlineHTTPSHandler, attach_deadline
-from .settings_store import SettingsGuard
+from .settings_store import SettingsGuard, atomic_bytes, user_path
 
 _UNSET = object()
 _MESSAGES_API_VERSION = "2023-06-01"
@@ -61,8 +59,8 @@ def cached_model_names(config, provider, identifiers, *, token=_UNSET):
         return {}
 
 
-# Catalog documents are shallow. Python 3.14 parses far deeper JSON without
-# RecursionError, so bound nesting explicitly instead of relying on the parser.
+# Model lists are shallow. Python 3.14 parses very deep JSON without an error, so the depth is
+# limited here.
 MAX_JSON_DEPTH = 64
 
 
@@ -135,9 +133,8 @@ def _identity(provider: Provider, config=None, *, token=_UNSET) -> dict:
     return result
 
 
-# Token limits that providers report in their model lists. These are the
-# provider's own numbers (OpenRouter and TokenHarbor report them; NVIDIA NIM
-# does not); nothing is estimated. The first positive integer found wins.
+# Fields in which providers report token limits. Nothing is estimated: some providers report none.
+# The first positive integer wins.
 _CONTEXT_FIELDS = (
     "context_window_tokens",
     "context_window",
@@ -224,14 +221,7 @@ def _read_cache(path: Path | None = None) -> dict:
 
 
 def _write_cache(data: dict, path: Path | None = None) -> None:
-    target = path or migrate_legacy_cache()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    atomic_bytes(path or migrate_legacy_cache(), json.dumps(data, indent=2, sort_keys=True).encode("utf-8"))
 
 
 def _note_skipped(items):
@@ -250,7 +240,7 @@ def cached_models(provider: Provider, path: Path | None = None, *, config=None) 
     if not isinstance(models, list):
         models = []
     fetched_at, now = entry.get("fetched_at"), time.time()
-    # Avoid float conversion of untrusted, potentially huge JSON integers.
+    # A huge JSON integer cannot be converted to float.
     stale = (
         isinstance(fetched_at, bool)
         or not isinstance(fetched_at, int | float)
@@ -288,7 +278,7 @@ def _gateway_models(
             invalid_entries="skip",
         )
         if policy_file:
-            path = Path(policy_file).expanduser()
+            path = user_path(policy_file)
             if not path.is_absolute():
                 path = (config.path.parent if config.path else Path.cwd()) / path
             policy = CatalogPolicy.load(path, provider.base_url)
@@ -298,8 +288,8 @@ def _gateway_models(
                 attach_deadline(request, active_budget)
                 return _open_catalog(provider, request, timeout=min(timeout, active_budget.remaining()))
 
-            # Skip mode lists every model with a valid ID; malformed optional
-            # metadata such as token limits is dropped, never guessed.
+            # Every model with a valid ID is listed; unusable details such as token limits are
+            # dropped.
             items = fetch_catalog(provider.base_url, headers, policy, upstream_open=upstream_open)
         _note_skipped(items)
         return [item.as_dict() for item in items]
@@ -362,7 +352,6 @@ def fetch_models(
         raise DiscoveryError(f"Unsupported model discovery format '{provider.discovery.response_format}'.")
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if provider.protocol == "messages":
-        # Match the Messages contract already used by the gateway and ClaudApter.
         headers["anthropic-version"] = _MESSAGES_API_VERSION
     if token is _UNSET:
         token = resolve_token(config, provider, required=False)

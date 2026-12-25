@@ -11,8 +11,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TypeGuard
 
-# A cold native CLI start (a large executable scanned by antivirus on first
-# run) can take several seconds; 3 s silently disabled version-gated features.
+# A first start can take several seconds while antivirus software scans the executable. Without a
+# version, settings that depend on it are left out.
 VERSION_PROBE_SECONDS = 15
 _ESSENTIAL = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP"}
 
@@ -28,7 +28,7 @@ def parse_version(raw: bytes) -> tuple[int, int, int] | None:
 
 
 def detect_version(prefix: list[str]) -> tuple[int, int, int] | None:
-    # Refresh after an executable/npm entry changes; cache no credential or env.
+    # The file's time and size are part of the key, so an updated CLI is asked again.
     identity: list[tuple[int, int] | None] = []
     for part in prefix:
         try:
@@ -50,8 +50,7 @@ def _probe(prefix: tuple[str, ...], identity: tuple) -> tuple[int, int, int] | N
                 target = root / key
                 target.mkdir()
                 env[key] = str(target)
-            # A regular file avoids pipe deadlocks; inspect at most 257 bytes.
-            # The trusted installed CLI owns its version command implementation.
+            # A file instead of a pipe cannot block the child; at most 257 bytes are read.
             with (root / "version").open("w+b") as output:
                 result = subprocess.run(
                     [*prefix, "--version"],
@@ -69,10 +68,8 @@ def _probe(prefix: tuple[str, ...], identity: tuple) -> tuple[int, int, int] | N
         return None
 
 
-# Releases whose launcher settings were exercised end to end (loopback client
-# smoke, tool loops). The schema-scoped settings first observed in 0.166.0 are
-# kept for newer releases, which install and auto-update independently; those
-# run with a visible warning instead of failing or silently dropping settings.
+# Releases tested end to end with the launcher. Newer ones use the same settings and print a
+# warning, because Codex updates by itself.
 VERIFIED_VERSIONS = frozenset({(0, 166, 0), (0, 167, 0), (0, 180, 0)})
 MINIMUM_SCHEMA_VERSION = (0, 166, 0)
 

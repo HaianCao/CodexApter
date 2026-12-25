@@ -1,8 +1,7 @@
 """Read-only selection evidence for setup; never opens a gateway or probes."""
 
-from pathlib import Path
-
 from .config import config_path
+from .settings_store import user_path
 
 
 def _fallback_status(provider):
@@ -36,7 +35,7 @@ def model_status(config, provider, model):
         from protoverta.selection_status import selection_status
 
         upstream = provider.protocol
-        path = Path(provider.capabilities_file).expanduser()
+        path = user_path(provider.capabilities_file)
         if not path.is_absolute():
             path = (config.path or config_path()).resolve().parent / path
         reasoning, public = (

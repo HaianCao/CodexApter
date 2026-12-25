@@ -339,15 +339,14 @@ def save_provider(config: Config, body: dict) -> None:
         raise ConfigError("Gateway token limit must be a positive integer.")
     if not display_name:
         raise ConfigError("Display name is required.")
-    # Keep existing custom mappings intact, but new providers get
-    # predictable names without asking users to manage internals.
+    # Existing names stay; new providers get one derived from their ID.
     if current and current.auth_secret_ref:
         secret_ref = current.auth_secret_ref
         secret = config.secrets.get(secret_ref)
         secret_env = secret.env_var if secret else _default_secret_names(provider_id)[1]
     else:
-        # Distinct IDs such as a-b/a_b can derive the same env
-        # name. Never implicitly share/overwrite an existing key.
+        # Different IDs such as a-b and a_b give the same name; an existing key must not be shared
+        # or replaced.
         secret_ref, secret_env = _new_secret_names(config, provider_id)
     updated = copy.deepcopy(config)
     updated.secrets[secret_ref] = SecretReference(secret_ref, env_var=secret_env)
@@ -587,7 +586,7 @@ def serve(config: Config) -> int:
         server.server_close()
     if run_request:
         provider, model, reasoning = run_request
-        # Hand the same terminal from the setup server to the foreground Codex
-        # CLI. Wait here so setup cannot exit and take the TUI's console with it.
+        # The terminal passes from the setup server to Codex. Leaving earlier would take the console
+        # away from it.
         return launch(config, provider, model, reasoning, [])
     return 0

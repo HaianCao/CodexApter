@@ -32,6 +32,7 @@ from .mcp import codex_overrides, load_servers
 from .model_catalog import catalog_override
 from .provider_url import bypass_loopback_proxy
 from .retry_log import RetryLog, show_report
+from .settings_store import user_path
 from .subagents import subagent_overrides
 from .toml_text import toml_value
 
@@ -138,9 +139,8 @@ def build_invocation(
     )
     if relay_url:
         bypass_loopback_proxy(env)
-    # These runtime overrides deliberately select the custom provider rather than
-    # Codex's default ChatGPT/OpenAI provider. Config keys follow the official
-    # Codex custom-provider schema; argv is passed as a list, never via a shell.
+    # These settings select the configured provider instead of Codex's own OpenAI login. They are
+    # passed as a list, never through a shell.
     codex_id = codex_provider_id(provider.id)
     overrides = [
         f"model_provider={toml_value(codex_id, ensure_ascii=True)}",
@@ -174,8 +174,7 @@ def build_invocation(
             catalog = str(described)
             overrides.append(f"model_catalog_json={toml_value(catalog, ensure_ascii=True)}")
     if provider.execution_mode == "gateway" and schema_supported(detect_version(prefix)):
-        # Use the reviewed local catalog. An inherited remote catalog URL
-        # must not receive this session's temporary local credential.
+        # An inherited address of a remote model list must not receive this session's local token.
         overrides.append("features.api_key_model_discovery=false")
     try:
         overrides.extend(codex_overrides(load_servers(os.environ.get("CODEX_CA_MCP_CONFIG"))))
@@ -272,7 +271,7 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
         if capabilities_file:
             from protoverta.capabilities import CapabilityRegistry
 
-            path = Path(capabilities_file).expanduser()
+            path = user_path(capabilities_file)
             if not path.is_absolute():
                 path = (config.path or config_path()).resolve().parent / path
             registry_options.update(capabilities=CapabilityRegistry.load(path), require_verified_capabilities=required)
@@ -299,10 +298,8 @@ def _verify_capabilities(gateway, model: str, reasoning: str) -> None:
     if registry is None:
         return
     features = {"text", "streaming"}
-    # public_reasoning permits preserving optional output; it does not request
-    # that the model emit reasoning. Actual reasoning history is checked by
-    # the gateway's per-request capability preflight. The route-policy
-    # fingerprint below still includes this decoder setting.
+    # public_reasoning only allows reasoning in the answer and does not ask for it, so it needs no
+    # check of its own. The route evidence below still includes the setting.
     if gateway.upstream_reasoning == "provider_default":
         features.add("reasoning_effort")
     try:

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .errors import LaunchError
+from .settings_store import user_path
 from .toml_text import toml_value
 
 
@@ -75,7 +76,7 @@ def validate_native_entry(entry):
 
 def load_catalog(value: str, model: str) -> tuple[Path, dict]:
     try:
-        path = Path(value).expanduser().resolve()
+        path = user_path(value).resolve()
         with path.open("rb") as stream:
             raw = stream.read(2 * 1024 * 1024 + 1)
         if len(raw) > 2 * 1024 * 1024:

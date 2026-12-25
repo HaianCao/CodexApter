@@ -80,7 +80,7 @@ class SetupRequestHandler(BaseHTTPRequestHandler):
         try:
             super().handle()
         except (ConnectionError, TimeoutError):
-            # Incomplete/closed clients need no traceback or response fabrication.
+            # The client is gone; there is nobody to answer.
             return
 
     def end_headers(self):

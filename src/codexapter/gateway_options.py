@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from .errors import ConfigError
+from .settings_store import user_path
 from .toml_text import toml_value
 
 TIMEOUTS = {"timeout", "total_timeout", "progress_timeout"}
@@ -87,14 +88,16 @@ def runtime_toml(value):
     return "{ " + ", ".join(key + " = " + toml_value(option) for key, option in sorted(value.items())) + " }"
 
 
+def _located(value: str, config_file: Path) -> Path:
+    """A path from ``config.toml``; a relative one starts at the folder of that file."""
+    return (config_file.resolve().parent / user_path(value)).resolve()
+
+
 def runtime_options(value, mode, config_file):
     options = validate_gateway_runtime(value, mode)
     for key in ("shared_admission_db", "provider_profiles_file", "catalog_policy_file"):
         if key in options:
-            path = Path(options[key]).expanduser()
-            options[key] = str(
-                path.resolve() if path.is_absolute() else (config_file.resolve().parent / path).resolve()
-            )
+            options[key] = str(_located(options[key], config_file))
     if "provider_profiles_file" in options:
         from protoverta.provider_profiles import ProviderProfiles
 
@@ -108,9 +111,7 @@ def diagnostics_path(config_file, provider):
     value = provider.gateway_runtime.get("diagnostics_dir")
     if not value:
         return None
-    path = Path(value).expanduser()
-    root = path.resolve() if path.is_absolute() else (config_file.resolve().parent / path).resolve()
-    return root / provider.id
+    return _located(value, config_file) / provider.id
 
 
 def diagnostic_report(config_file, provider):
@@ -133,11 +134,8 @@ def catalog_policy_fingerprint(config_file, provider):
         return "unresolved"
     import hashlib
 
-    path = Path(value).expanduser()
-    if not path.is_absolute():
-        path = config_file.resolve().parent / path
     try:
-        with path.open("rb") as stream:
+        with _located(value, config_file).open("rb") as stream:
             content = stream.read(65537)
         return hashlib.sha256(content).hexdigest() if len(content) <= 65536 else "invalid"
     except OSError:
@@ -159,7 +157,7 @@ def session_options(config_file, provider):
                 try:
                     observer = stack.enter_context(diagnostic_journal(path))
                 except OSError:
-                    yield {}  # Optional diagnostics cannot prevent CLI startup.
+                    yield {}  # Diagnostics must not keep the CLI from starting.
                 else:
                     yield {"observer": observer}
 

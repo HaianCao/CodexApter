@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,11 +19,12 @@ from .agent_models import agent_models_toml, validate_agent_models
 from .errors import ConfigError
 from .gateway_options import limits_toml, runtime_toml, validate_gateway_limits, validate_gateway_runtime
 from .provider_url import normalize_base_url
+from .settings_store import atomic_bytes, user_path
 from .toml_text import toml_value
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-# Protocol names match Protoverta and ClaudApter. Older CodexApter configs used
-# the longer names; they are accepted on input and saved in the shared form.
+# Protocol names as in Protoverta and ClaudApter. Older files use longer names, which are read and
+# saved in this form.
 _PROTOCOLS = {"responses", "chat", "messages"}
 _LEGACY_PROTOCOLS = {"chat_completions": "chat", "anthropic_messages": "messages"}
 _MODES = {"auto", "direct", "gateway"}
@@ -40,7 +40,7 @@ def _xdg_home(variable: str, default: str) -> Path:
 def config_path() -> Path:
     override = os.environ.get("CODEX_CA_CONFIG")
     if override:
-        return Path(override).expanduser()
+        return user_path(override)
     appdata = os.environ.get("APPDATA")
     if appdata:
         return Path(appdata) / "codexapter" / "config.toml"
@@ -50,7 +50,7 @@ def config_path() -> Path:
 def cache_path() -> Path:
     override = os.environ.get("CODEX_CA_CACHE")
     if override:
-        return Path(override).expanduser()
+        return user_path(override)
     local = os.environ.get("LOCALAPPDATA")
     if local:
         return Path(local) / "codexapter" / "catalog-cache.json"
@@ -95,10 +95,10 @@ def _migrate_legacy_config(target: Path) -> Path:
             migrated_env = True
         except OSError:
             pass
-    # Rewrite the standard dotenv path if the old config stored it explicitly.
+    # An older file may name the standard key file explicitly.
     try:
         raw = tomllib.loads(target.read_text(encoding="utf-8"))
-        if raw.get("env_file") and Path(raw["env_file"]).expanduser() == old_env:
+        if raw.get("env_file") and user_path(raw["env_file"]) == old_env:
             content = target.read_text(encoding="utf-8")
             new_line = f"env_file = {toml_value(str(new_env))}"
             target.write_text(
@@ -153,7 +153,7 @@ class Discovery:
     cache_ttl_seconds: int = 3600
 
 
-# Messages requires an explicit output cap; 4096 truncated long code edits.
+# Messages needs an output limit; a small one cuts off long edits.
 DEFAULT_GATEWAY_MAX_OUTPUT_TOKENS = 16384
 
 
@@ -450,7 +450,7 @@ def _load_provider(
         require_verified_capabilities=require_verified,
         public_reasoning=validate_public_reasoning(item.get("public_reasoning", False), protocol, mode),
         gateway_limits=validate_gateway_limits(item.get("gateway_limits", {}), mode),
-        # Preserve old Messages configurations which previously used x-api-key.
+        # Older versions of this file stored no key style and used x-api-key for Messages.
         auth_mode=validate_auth_mode(item.get("auth_mode", "api_key" if protocol == "messages" else "bearer"), mode),
         client_tool_search=validate_client_tool_search(item.get("client_tool_search", "reject"), protocol, mode),
         gateway_runtime=validate_gateway_runtime(item.get("gateway_runtime", {}), mode),
@@ -514,7 +514,7 @@ def load(path: Path | None = None, *, allow_legacy_protocols: bool = False) -> C
         secrets,
         models,
         source,
-        Path(configured_env_file).expanduser() if configured_env_file else None,
+        user_path(configured_env_file) if configured_env_file else None,
         retry,
     )
     if RetryPolicy is not None:  # Without the core, launching reports the repair step.
@@ -639,7 +639,7 @@ def save(config: Config, path: Path | None = None) -> Path:
         if value:
             lines.append(f"{key} = {_quote(value)}")
     if config.retry:
-        # Written as the user set it (0.1.x wrote this table too).
+        # Written as the user set it.
         lines += ["", "[retry]"] + [f"{key} = {toml_value(config.retry[key])}" for key in sorted(config.retry)]
     for name, secret in sorted(config.secrets.items()):
         lines.extend(
@@ -658,27 +658,8 @@ def save(config: Config, path: Path | None = None) -> Path:
         )
         if alias.reasoning_effort:
             lines.append(f"reasoning_effort = {_quote(alias.reasoning_effort)}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    content = "\n".join(lines) + "\n"
-    temporary: str | None = None
     try:
-        with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            newline="\n",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temporary = handle.name
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        atomic_bytes(target, ("\n".join(lines) + "\n").encode("utf-8"))
     except OSError as exc:
         raise ConfigError(f"Could not save configuration {target}: {exc}") from exc
-    finally:
-        if temporary and os.path.exists(temporary):
-            os.unlink(temporary)
     return target
