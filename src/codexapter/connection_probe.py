@@ -10,6 +10,7 @@ providers' firewalls block Python's default User-Agent.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import urllib.error
@@ -17,6 +18,7 @@ import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from typing import Any
 
 from . import __version__
@@ -167,8 +169,11 @@ class _Check:
             ) as response:
                 return response.status, response.read(4096)
         except urllib.error.HTTPError as error:
-            return error.code, error.read(4096) if error.fp is not None else b""
-        except (urllib.error.URLError, OSError, ValueError):
+            raw = b""
+            with error, contextlib.suppress(OSError, HTTPException):
+                raw = error.read(4096) if error.fp is not None else b""
+            return error.code, raw
+        except (urllib.error.URLError, OSError, ValueError, HTTPException):
             return None, b""
 
     def official_only(self, raw: bytes) -> bool:

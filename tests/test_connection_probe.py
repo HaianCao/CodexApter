@@ -1,5 +1,6 @@
 """Setup-time connection checks against scripted provider answers; no network."""
 
+import http.client
 import io
 import json
 import urllib.error
@@ -363,3 +364,14 @@ def test_session_report_names_what_was_left_out_and_what_to_do(tmp_path, capsys)
     assert printed.out == ""
     assert "does not support: cache hints." in printed.err
     assert "Daily limit reached" in printed.err and "no credit or free requests left" in printed.err
+
+
+@pytest.mark.parametrize("answer", [http.client.BadStatusLine("x"), http.client.IncompleteRead(b"")])
+def test_an_unreadable_answer_counts_as_unreachable(answer):
+    def opener(request, timeout):
+        raise answer
+
+    models_url, endpoint_url = "https://p.test/v1/models", "https://p.test/v1/x"
+    result = check_connection(models_url, endpoint_url, "fake", protocol_label="X", opener=opener)
+    assert result.auth_mode is None
+    assert "Could not reach the provider" in result.notes[0]

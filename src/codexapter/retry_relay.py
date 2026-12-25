@@ -29,6 +29,7 @@ import json
 import re
 import select
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -145,6 +146,12 @@ class RetryRelay(ThreadingHTTPServer):
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.server_port}{self.prefix}"
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Never print a traceback: the CLI owns the terminal."""
+        error = sys.exc_info()[1]
+        if not isinstance(error, OSError):  # Those only say that the CLI hung up.
+            self.log(f"relay error ({type(error).__name__}: {error})")
+
     def __enter__(self) -> Self:
         self._thread = threading.Thread(target=self.serve_forever, name="adapter-retry-relay", daemon=True)
         self._thread.start()
@@ -202,7 +209,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         path = urlsplit(self.path).path
         where = f"{self.command} {path}"
-        body = self._body()
+        try:
+            body = self._body()
+        except ValueError:
+            self._send(400, {"Content-Type": "application/json"}, b'{"error":{"message":"Malformed request body"}}')
+            return
         log = self.server.log
         run = RetryRun(self.server.policy, self.server.state, lambda message: log(f"{where}: {message}"), self._wait)
         generation = self.command == "POST" and path.endswith(f"/{self.server.protocol}")
@@ -229,8 +240,13 @@ class _Handler(BaseHTTPRequestHandler):
             adapted.apply_to(request)
         # A provider that had the full time and stayed silent is not asked again.
         may_ask_again = limit < UPSTREAM_TIMEOUT_SECONDS
+        payload = b""
         try:
             response = server.opener.open(request, timeout=limit)
+            streaming = "text/event-stream" in response.headers.get("Content-Type", "")
+            if not streaming:
+                with response:
+                    payload = response.read()
         except urllib.error.HTTPError as error:
             return self._refused(run, adapted, error)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
@@ -241,11 +257,11 @@ class _Handler(BaseHTTPRequestHandler):
             run.give_up(reason)
             self._send_error(f"Provider unreachable after {run.retries} retries: {error}")
             return False
+        if not streaming:
+            self._accepted(run, adapted)
+            self._send(response.status, response.headers, payload)
+            return False
         with response:
-            if "text/event-stream" not in response.headers.get("Content-Type", ""):
-                self._accepted(run, adapted)
-                self._send(response.status, response.headers, response.read())
-                return False
             silent = False
             data: str | None
             try:
@@ -260,6 +276,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._accepted(run, adapted)
                 self._stream(response, prefix)
                 return False
+            response.close()  # Not held open while waiting for the next attempt.
             if data is not None and adapted is not None and adapted.refused(None, data):
                 return True
             if data is not None:
@@ -280,7 +297,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _refused(self, run: RetryRun, adapted: AdaptedRequest | None, error: urllib.error.HTTPError) -> bool:
         """Handle an HTTP error status; True to send the request again."""
-        payload = error.read()
+        payload = b""
+        with error, contextlib.suppress(OSError, http.client.HTTPException):
+            payload = error.read()
         if 300 <= error.code < 400:
             run.give_up(f"redirect refused (HTTP {error.code})")
             self._send_error(

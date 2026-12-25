@@ -69,9 +69,9 @@ class RetryLog:
             self._last_failure = found[1]
 
     def __call__(self, message: str) -> None:
-        self._remember(message)
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n"
         with self._lock:
+            self._remember(message)
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 if self.path.exists() and self.path.stat().st_size > LOG_LIMIT_BYTES:
