@@ -15,7 +15,7 @@ from codexapter.launcher import build_invocation, launch
 class GatewayLaunchTests(unittest.TestCase):
     def test_pinned_gateway_never_enables_inherited_remote_catalog_discovery(self):
         with (
-            patch("codexapter.harness.detect_version", return_value=(0, 166, 0)),
+            patch("codexapter.launcher.detect_version", return_value=(0, 166, 0)),
             patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch("codexapter.launcher.resolve_token", return_value="synthetic"),
         ):
