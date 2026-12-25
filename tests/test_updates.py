@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import time
+from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -88,11 +89,13 @@ def test_update_runs_the_new_copy_with_the_same_arguments(installed, tmp_path, m
     assert options["env"][APP.opt_out] == "1"
 
 
-@pytest.mark.parametrize("problem", ["exit_code", "not_switched", "offline"])
+@pytest.mark.parametrize("problem", ["exit_code", "not_switched", "offline", "cut_off"])
 def test_a_failed_update_keeps_the_current_copy(installed, tmp_path, monkeypatch, problem):
     def download(app, version, folder):
         if problem == "offline":
             raise OSError("no network")
+        if problem == "cut_off":
+            raise IncompleteRead(b"#")
         return ["installer"]
 
     monkeypatch.setattr(updates, "_download_installer", download)

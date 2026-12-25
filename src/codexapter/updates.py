@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -183,7 +184,7 @@ def install(app: App, version: str, root: Path) -> Path | None:
                 errors="replace",
                 check=False,
             )
-    except OSError as exc:
+    except (OSError, HTTPException) as exc:
         _say(f"The update could not be downloaded or started: {exc}")
         return None
     after = _active(root)
