@@ -14,7 +14,7 @@ Direct:   Codex ──Responses──▶ local retry relay (127.0.0.1) ──▶
 | Extras | Retries by error class, stream checks, keep-alives, clear errors, `x-api-key` providers | Retries |
 | Choose when | Almost always | The provider accepts only the official client (for example AgentRouter); chosen automatically |
 
-Setup chooses the mode for you. To change it, use **More settings → Connection details**, or set `execution_mode = "gateway"` or `"direct"` for the provider in the [configuration file](config-file.md). Your API key stays on your computer in both modes: in gateway mode, Codex only gets a temporary local token.
+Setup chooses the mode for you. To change it, set `execution_mode = "gateway"` or `"direct"` for the provider in the [configuration file](config-file.md). Your API key stays on your computer in both modes: in gateway mode, Codex only gets a temporary local token.
 
 ## What is translated
 

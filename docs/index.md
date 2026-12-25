@@ -125,7 +125,7 @@ Keys are stored on your computer; the setup page and gateway listen on `127.0.0.
 :link: settings
 :link-type: doc
 
-Optional settings for limits, reasoning, agent models, retries and capability checks.
+A few optional settings on the page, and many more in the configuration file.
 :::
 ::::
 

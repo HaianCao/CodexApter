@@ -26,7 +26,7 @@ On native Responses routes, Codex uses its own agent settings. On translated rou
 $env:CODEX_CA_ENABLE_SUBAGENTS = '1'
 ```
 
-This needs Codex CLI **0.166.0** or newer and the **Agent model policy** set to *Use selected model* or *Custom models*. With your own [custom model catalog](#custom-model-catalog), every parent/child model needs an entry with `supports_search_tool = false`. A custom child's effort must be in its `supported_reasoning_levels`. At most one child thread is open at a time; gateway mode rejects `resume_agent` for a different child model (use `send_input` or start a new child). This is tested with local fixtures, not with every provider.
+This needs Codex CLI **0.166.0** or newer and the `agent_models` policy [`selected` or `custom`](config-file.md#advanced-provider-settings). With your own [custom model catalog](#custom-model-catalog), every parent/child model needs an entry with `supports_search_tool = false`. A custom child's effort must be in its `supported_reasoning_levels`. At most one child thread is open at a time; gateway mode rejects `resume_agent` for a different child model (use `send_input` or start a new child). This is tested with local fixtures, not with every provider.
 
 ## Custom model catalog
 
@@ -36,7 +36,7 @@ Codex knows only OpenAI's models. For any other model it warns about missing met
 
 ## Diagnostics
 
-Set **Local diagnostics directory** under [More settings → Provider profiles, shared quota and retries](settings.md#provider-profiles-shared-quota-and-retries) to record per-session diagnostics. Diagnostics never include prompts or keys; reopen setup and select **Last session diagnostics** to view the last report. For route checks against the real provider, see [`doctor`](commands.md#checking-a-provider-doctor).
+Set [`diagnostics_dir`](config-file.md#gateway-runtime) to record per-session diagnostics. Diagnostics never include prompts or keys; reopen setup and open **Recorded sessions** to view the last report. For route checks against the real provider, see [`doctor`](commands.md#checking-a-provider-doctor).
 
 ## For contributors
 

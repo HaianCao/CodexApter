@@ -45,6 +45,16 @@ The installer also installs a pinned [Protoverta](https://haiancao.github.io/Pro
 
 After installing, **open a new terminal** and run `codex-ca`.
 
+### Updates
+
+When you start `codex-ca` in a terminal, it asks GitHub for the newest release. If there is one, you choose:
+
+1. **Update now** runs that release's installer, then starts the new version.
+2. **Not now** continues with the current version and asks again next time.
+3. **Skip this version** stays quiet until a newer one appears.
+
+If an update fails, the current version keeps working. Without a connection the check gives up within two seconds and is not repeated for an hour. Commands used in scripts, such as `codex-ca exec`, never ask. Set `CODEX_CA_NO_UPDATE_CHECK=1` to turn the check off. The first release with this check is the one after 0.3.1; update to it with the command above.
+
 ## Installer options
 
 ::::{tab-set}
