@@ -23,6 +23,7 @@ the CLI owns the terminal.
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import re
@@ -76,6 +77,10 @@ _MESSAGES_ERROR_STATUS = {
 }
 # Both CLIs wait about as long for a provider; the relay matches them.
 UPSTREAM_TIMEOUT_SECONDS = 600
+# A provider sometimes takes a request and never answers. The first time, the relay
+# asks again sooner; a slow model then gets the full time.
+FIRST_ANSWER_SECONDS = 240
+_STREAMING = re.compile(rb'"stream"\s*:\s*true')
 _CHUNK = 65536
 
 
@@ -163,6 +168,12 @@ def _read_until_output(response: Any, protocol: str) -> tuple[bytes, str, str]:
         block.clear()
 
 
+def _allow_pauses(response: Any) -> None:
+    """Give a stream that has started the full time between two pieces."""
+    with contextlib.suppress(AttributeError, OSError):
+        response.fp.raw._sock.settimeout(UPSTREAM_TIMEOUT_SECONDS)
+
+
 class RetryRelay(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -248,18 +259,26 @@ class _Handler(BaseHTTPRequestHandler):
         adapted = server.adapter.start(body) if generation else None
         attempt = 0
         waited = 0.0
+        patient = not (generation and _STREAMING.search(body))
         where = f"{self.command} {urlsplit(self.path).path}"
 
-        def retry(error_class: Any, status: int | None, upstream_headers: Any, reason: str) -> bool:
-            nonlocal attempt, waited
+        def retry(
+            error_class: Any, status: int | None, upstream_headers: Any, reason: str, *, silent: bool = False
+        ) -> bool:
+            nonlocal attempt, waited, patient
+            if silent and patient:
+                return False  # It had the full time; asking again would only hang longer.
             if attempt >= policy.max_retries or not policy.retryable(error_class, status, upstream_headers):
                 return False
             if not server.state.may_retry(policy.give_up_window_seconds):
                 return False
             delay = policy.delay(retry_after(upstream_headers) if upstream_headers is not None else None)
+            if silent:
+                delay = 0.0  # The CLI has waited long enough already.
             if waited + delay > policy.max_total_seconds:
                 return False
             attempt += 1
+            patient = True
             server.log(f"{where}: {reason}; retry {attempt}/{policy.max_retries} in {delay:.0f}s")
             self._wait(delay)
             waited += delay
@@ -293,7 +312,8 @@ class _Handler(BaseHTTPRequestHandler):
                 if adapted is not None:
                     adapted.apply_to(request)
                 try:
-                    response = server.opener.open(request, timeout=UPSTREAM_TIMEOUT_SECONDS)
+                    limit = UPSTREAM_TIMEOUT_SECONDS if patient else FIRST_ANSWER_SECONDS
+                    response = server.opener.open(request, timeout=limit)
                 except urllib.error.HTTPError as error:
                     payload = error.read()
                     if 300 <= error.code < 400:
@@ -318,8 +338,9 @@ class _Handler(BaseHTTPRequestHandler):
                     self._send(error.code, error.headers, payload, final=True)
                     return
                 except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-                    reason = f"network ({type(error).__name__})"
-                    if retry("network", None, None, reason):
+                    silent = isinstance(getattr(error, "reason", error), TimeoutError)
+                    reason = f"network ({f'no answer for {limit}s' if silent else type(error).__name__})"
+                    if retry("network", None, None, reason, silent=silent):
                         continue
                     give_up(reason)
                     self._send_error(f"Provider unreachable after {attempt} retries: {error}")
@@ -329,11 +350,14 @@ class _Handler(BaseHTTPRequestHandler):
                         succeeded()
                         self._send(response.status, response.headers, response.read())
                         return
+                    silent = False
                     try:
                         prefix, verdict, data = _read_until_output(response, server.protocol)
                     except (OSError, http.client.HTTPException) as error:
+                        silent = isinstance(error, TimeoutError)
                         prefix, verdict, data = b"", "ended", str(error)
                     if verdict == "ok":
+                        _allow_pauses(response)
                         succeeded()
                         self._stream(response, prefix)
                         return
@@ -345,11 +369,15 @@ class _Handler(BaseHTTPRequestHandler):
                     reason = (
                         describe(error_class, None, data)
                         if verdict == "failed"
-                        else "stream_interrupted (stream ended before output)"
+                        else "stream_interrupted "
+                        + (f"(no answer for {limit}s)" if silent else "(stream ended before output)")
                     )
-                    if retry(error_class, None, None, reason):
+                    if retry(error_class, None, None, reason, silent=silent):
                         continue
                     give_up(reason)
+                    if silent:
+                        self._send_error(f"The provider accepted the request but sent no answer for {limit}s")
+                        return
                     self._final_stream_failure(prefix, verdict, data)
                     return
         except _ClientGone:

@@ -17,6 +17,7 @@ All notable changes to CodexApter are listed here. The format follows
 - **Run Codex** now remembers the chosen provider, model and effort. It used to apply to one session unless **Save as default** was selected.
 
 ### Fixed
+- When a provider took a request and never answered, Codex hung and the turn failed. The request is now sent once more, after two minutes in gateway mode and four in Direct mode.
 - When a free allowance was used up, Codex could wait an hour or more without a word. It now reports the reason.
 - Many models mixed up the results of tools that ran at the same time, for example the contents of two files, without any error. The results are now sent in the order of the calls, in gateway and Direct mode.
 - When a provider's free allowance for the day is used up, the message appears at once instead of after many silent retries.
