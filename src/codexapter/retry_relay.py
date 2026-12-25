@@ -36,6 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Self
 from urllib.parse import urlsplit
 
+from protoverta.adaptation import RequestAdapter
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail
 from protoverta.retry import RetryState, retry_after
 
@@ -175,6 +176,7 @@ class RetryRelay(ThreadingHTTPServer):
         self.protocol = protocol
         self.log = log or (lambda message: None)
         self.state = RetryState()
+        self.adapter = RequestAdapter(protocol, self.log)
         self.opener = urllib.request.build_opener(_NoRedirect())
         super().__init__(("127.0.0.1", 0), _Handler)
 
@@ -242,6 +244,8 @@ class _Handler(BaseHTTPRequestHandler):
         body = self._body()
         headers = {name: value for name, value in self.headers.items() if name.lower() not in _HOP_BY_HOP}
         url = server.origin + self.path
+        generation = self.command == "POST" and urlsplit(self.path).path.endswith(f"/{server.protocol}")
+        adapted = server.adapter.start(body) if generation else None
         attempt = 0
         waited = 0.0
         where = f"{self.command} {urlsplit(self.path).path}"
@@ -271,7 +275,12 @@ class _Handler(BaseHTTPRequestHandler):
             if attempt:
                 server.state.give_up()
 
+        def adapt(status: int | None, error: object) -> bool:
+            return adapted is not None and adapted.refused(status, error)
+
         def succeeded() -> None:
+            if adapted is not None:
+                adapted.accepted()
             server.state.succeeded()
             if attempt:
                 server.log(f"{where}: succeeded after {attempt} retries")
@@ -281,6 +290,8 @@ class _Handler(BaseHTTPRequestHandler):
                 request = urllib.request.Request(
                     url, data=body if self.command != "GET" else None, headers=headers, method=self.command
                 )
+                if adapted is not None:
+                    adapted.apply_to(request)
                 try:
                     response = server.opener.open(request, timeout=UPSTREAM_TIMEOUT_SECONDS)
                 except urllib.error.HTTPError as error:
@@ -293,6 +304,8 @@ class _Handler(BaseHTTPRequestHandler):
                             "The API key was not forwarded; check the base URL."
                         )
                         return
+                    if adapt(error.code, payload):
+                        continue
                     error_class = classify(error.code, payload)
                     reason = describe(error_class, error.code, payload)
                     if retry(error_class, error.code, error.headers, reason):
@@ -324,6 +337,8 @@ class _Handler(BaseHTTPRequestHandler):
                         succeeded()
                         self._stream(response, prefix)
                         return
+                    if verdict == "failed" and adapt(None, data):
+                        continue
                     error_class = (
                         classify(None, data, stream_before_output=True) if verdict == "failed" else "stream_interrupted"
                     )

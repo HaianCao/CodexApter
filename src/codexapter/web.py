@@ -31,7 +31,7 @@ from .config import (
     validate_public_reasoning,
     validate_system_models,
 )
-from .connection_probe import check_connection
+from .connection_probe import check_connection, find_api
 from .credentials import env_file_path, remove_token, resolve_token, store_token
 from .errors import AdapterError, ConfigError
 from .gateway_options import validate_gateway_limits, validate_gateway_runtime
@@ -44,6 +44,9 @@ from .web_security import local_request, token_matches
 
 _PROTOCOL_LABELS = {"responses": "Responses", "chat": "Chat Completions", "messages": "Anthropic Messages"}
 
+#: What Automatic looks for, best first.
+_API_ORDER = {name: _PROTOCOL_LABELS[name] for name in ("chat", "responses", "messages")}
+
 
 def probe_urls(base_url: str, protocol: str) -> tuple[str, str]:
     """Model-list and endpoint URLs exactly as Codex and the gateway use them."""
@@ -55,16 +58,7 @@ def probe_urls(base_url: str, protocol: str) -> tuple[str, str]:
     }[protocol]
 
 
-def detect_connection(config: Config, body: dict, probe=check_connection) -> tuple[dict, list[str]]:
-    """Resolve ``auth_mode: auto`` (Bearer, else x-api-key) before saving a provider.
-
-    Codex itself sends Bearer only, so a provider that needs x-api-key is
-    switched to the local gateway. Never generates text.
-    """
-    if str(body.get("auth_mode", "")) != "auto":
-        return body, []
-    body = {**body, "auth_mode": "bearer"}
-    protocol = normalize_protocol(str(body.get("protocol", "responses")))
+def _entered_or_saved_key(config: Config, body: dict) -> str:
     token = str(body.get("api_key") or "")
     current = config.providers.get(str(body.get("id", "")).strip())
     if not token and current is not None:
@@ -72,6 +66,56 @@ def detect_connection(config: Config, body: dict, probe=check_connection) -> tup
             token = resolve_token(config, current, required=False) or ""
         except AdapterError:
             token = ""
+    return token
+
+
+def _detect_api(config: Config, body: dict, probe) -> tuple[dict, list[str]]:
+    """Resolve ``protocol: auto``: find the provider's API, address and key header."""
+    native = next(iter(_PROTOCOL_LABELS))
+    token = _entered_or_saved_key(config, body)
+    if not token:
+        return {**body, "protocol": native, "auth_mode": "bearer"}, [
+            f"Without an API key the provider API cannot be found, so {_PROTOCOL_LABELS[native]} was assumed."
+        ]
+    try:
+        base_url, protocol, result = find_api(str(body.get("base_url", "")), token, _API_ORDER, probe_urls, probe)
+        if protocol == "chat":
+            # Codex groups its tools in a way partial copies of the Responses API refuse,
+            # while Chat Completions carries all of them. Only complete ones can compact.
+            models_url, responses_url = probe_urls(base_url, "responses")
+            complete = probe(models_url, responses_url + "/compact", token, protocol_label=_API_ORDER["responses"])
+            if complete.endpoint_available:
+                protocol, result = "responses", complete
+    except (AdapterError, KeyError):
+        return {**body, "protocol": native, "auth_mode": "bearer"}, []  # Saving reports the invalid URL.
+    if result.key_rejected:
+        raise ConfigError(result.notes[-1])
+    body = {**body, "base_url": base_url, "protocol": protocol or native}
+    if body.get("auth_mode") in (None, "", "auto"):
+        body["auth_mode"] = result.auth_mode or "bearer"
+    notes = list(result.notes)
+    if result.official_client_only:
+        body["execution_mode"] = "direct"
+    elif protocol is not None:
+        notes.insert(0, f"Found the {_PROTOCOL_LABELS[protocol]} API at {base_url}.")
+        if protocol != native or body["auth_mode"] == "api_key":
+            body["execution_mode"] = "gateway"
+    return body, notes
+
+
+def detect_connection(config: Config, body: dict, probe=check_connection) -> tuple[dict, list[str]]:
+    """Resolve ``auth_mode: auto`` (Bearer, else x-api-key) before saving a provider.
+
+    Codex itself sends Bearer only, so a provider that needs x-api-key is
+    switched to the local gateway. Never generates text.
+    """
+    if body.get("protocol") == "auto":
+        return _detect_api(config, body, probe)
+    if str(body.get("auth_mode", "")) != "auto":
+        return body, []
+    body = {**body, "auth_mode": "bearer"}
+    protocol = normalize_protocol(str(body.get("protocol", "responses")))
+    token = _entered_or_saved_key(config, body)
     try:
         models_url, endpoint_url = probe_urls(str(body.get("base_url", "")), protocol)
     except (AdapterError, KeyError):

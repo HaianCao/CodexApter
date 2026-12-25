@@ -144,6 +144,7 @@ class GatewayLaunchTests(unittest.TestCase):
                 assert policy == {
                     "client_profile": "codex",
                     "max_body_bytes": 32 * 1024 * 1024,
+                    "adapt_requests": True,
                     "default_max_output_tokens": 16384,
                     "upstream_reasoning": "provider_default",
                     "namespace_tools": "flatten",

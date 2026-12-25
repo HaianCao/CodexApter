@@ -5,6 +5,11 @@ All notable changes to CodexApter are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Provider API: Automatic.** Setup finds which API a provider offers, completes the address and picks the connection. Nothing is generated.
+- **Automatic adaptation.** When a provider refuses optional parts of a request, the request is sent again without them, and only what the provider really refuses stays out. This works for any provider and model, in gateway and Direct mode.
+- After a session, the terminal says what the provider does not support, why requests failed and what to do.
+
 ### Changed
 - Simpler setup page: one column, three essential fields (base URL, API key, API type) and every optional setting in one collapsed **More settings** section. The tested-provider picker is gone: select **Add** and paste the base URL (the tested providers' addresses are in the documentation). Empty provider controls are hidden.
 - The setup form opens by itself when nothing is configured, the model step appears once a provider exists, and rarely used options moved to **Advanced gateway options**. Technical notes that did not help were removed, errors stay visible next to the model list, and missing keys are pointed out.

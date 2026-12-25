@@ -35,3 +35,15 @@ Codex is given the model's context window (`model_context_window`) so auto-compa
 ## Tested providers
 
 OpenRouter, NVIDIA NIM, TokenHarbor and AgentRouter are tested with live checks. Their known limits and recommended settings: [provider compatibility](https://github.com/HaianCao/Protoverta/blob/main/docs/compatibility/providers.md).
+
+## Automatic adaptation
+
+Every provider supports a different part of the API it copies. You do not need to know which part:
+
+1. When a provider refuses a request as invalid, the request is sent again at once with only its essential parts: the conversation, the tools and their results.
+2. If that works, the optional parts are tried again one at a time in later requests. Only what this model refuses stays out.
+3. When the session ends, one line in the terminal says what was left out. Every step is in `retry.log`.
+
+Optional parts are, for example, cache hints, reasoning settings, detailed tool schemas and beta features. Pictures and grouped tools such as MCP servers are left out only as a last resort, and a note in the conversation tells the model that a picture is missing. An output limit above the provider's maximum is lowered to it.
+
+This cannot help when a key is refused, an allowance is used up, a model is overloaded, or a model is too weak for Codex. Those errors are reported with what to do about them. In **Direct** mode, adaptation needs [automatic retry](retries.md) to be on, which is the default.

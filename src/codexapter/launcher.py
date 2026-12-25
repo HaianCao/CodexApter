@@ -29,6 +29,7 @@ from .harness import cross_protocol_overrides
 from .mcp import codex_overrides, load_servers
 from .model_catalog import catalog_override
 from .provider_url import bypass_loopback_proxy
+from .retry_log import RetryLog, show_report
 from .subagents import subagent_overrides
 from .toml_text import toml_value
 
@@ -218,7 +219,7 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
     if not token:
         raise LaunchError(f"Provider '{provider.id}' needs an API key for gateway mode.")
     try:
-        registry_options: dict[str, Any] = {"max_body_bytes": MAX_REQUEST_BYTES}
+        registry_options: dict[str, Any] = {"max_body_bytes": MAX_REQUEST_BYTES, "adapt_requests": True}
         if model is not None:
             from protoverta.model_snapshot import ModelSnapshot, SnapshotModel
 
@@ -239,10 +240,9 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
             runtime_options(provider.gateway_runtime, provider.execution_mode, config.path or config_path())
         )
         policy = retry_policy(config)
+        registry_options["retry_log"] = RetryLog(cache_path().parent / "retry.log")
         if policy.enabled and policy.max_retries:
-            from .retry_log import RetryLog
-
-            registry_options.update(retry_policy=policy, retry_log=RetryLog(cache_path().parent / "retry.log"))
+            registry_options["retry_policy"] = policy
         if (
             validate_client_tool_search(provider.client_tool_search, provider.protocol, provider.execution_mode)
             == "function"
@@ -346,19 +346,22 @@ def launch(config: Config, provider: Provider, model: str, reasoning: str, extra
                     config, provider, model, reasoning, extra, gateway_url=origin, gateway_token=gateway.inbound_token
                 )
                 with foreground_child():
-                    return subprocess.run(argv, cwd=Path.cwd(), env=env, check=False).returncode
+                    code = subprocess.run(argv, cwd=Path.cwd(), env=env, check=False).returncode
+            show_report(getattr(gateway, "retry_log", None))
+            return code
         policy = retry_policy(config)
         if not policy.enabled or not policy.max_retries:
             argv, env = build_invocation(config, provider, model, reasoning, extra)
             with foreground_child():
                 return subprocess.run(argv, cwd=Path.cwd(), env=env, check=False).returncode
-        from .retry_log import RetryLog
         from .retry_relay import RetryRelay
 
         log = RetryLog(cache_path().parent / "retry.log")
         with RetryRelay(validate_base_url(provider.base_url), policy, "responses", log) as relay:
             argv, env = build_invocation(config, provider, model, reasoning, extra, relay_url=relay.base_url)
             with foreground_child():
-                return subprocess.run(argv, cwd=Path.cwd(), env=env, check=False).returncode
+                code = subprocess.run(argv, cwd=Path.cwd(), env=env, check=False).returncode
+        show_report(log)
+        return code
     except OSError as exc:
         raise LaunchError(f"Could not start Codex: {exc}") from exc

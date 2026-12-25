@@ -19,9 +19,9 @@ When no provider is saved yet, the form is already open. Later, choose the activ
 
 | Field | What to enter |
 |---|---|
-| **Base URL** | The provider's API address, usually ending in `/v1`. Do not add `/responses` or `/chat/completions`. |
+| **Base URL** | The provider's API address, such as `https://provider.example/v1`. A missing `/v1` or an added endpoint such as `/chat/completions` is corrected when **Provider API** is *Automatic*. |
 | **API key** | Paste only the key, without `Bearer `. When editing, leave it empty to keep the saved key. |
-| **Provider API** | The API your provider offers: Responses (used as is) or Chat Completions or Anthropic Messages (translated on your computer). |
+| **Provider API** | Leave it on *Automatic*: setup asks the provider which APIs it has. Responses is used when the provider supports all of it, otherwise Chat Completions, which carries all of Codex's tools. You can also choose one yourself. |
 
 Select **Save provider**. Setup then:
 
@@ -33,7 +33,7 @@ You can change any of these under **More settings (optional)**; see [Optional se
 
 ### Tested providers
 
-Enter these values in the form:
+You only need the address and your key. These are the settings each provider was tested with:
 
 | Provider | Base URL | Provider API | Connection |
 |---|---|---|---|

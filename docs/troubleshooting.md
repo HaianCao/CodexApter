@@ -9,9 +9,11 @@
 | `503` with "当前分组 … 无可用渠道" | Your key's group cannot use this model at this provider. Choose a model listed for that group, or create a key in another group. |
 | `403 Please confirm free-model data sharing` | TokenHarbor wants your consent on its website before its free models work. The key is fine. |
 | "The provider is not working right now" when saving | The provider is down or paused. Its own message follows; try again later. |
-| "Unsupported Responses tools type 'web_search'" | The provider accepts only function tools (NVIDIA NIM). Set **Provider API** to Chat Completions and the connection to Local gateway. |
+| "Unsupported Responses tools type 'web_search'" | The provider accepts only function tools (NVIDIA NIM). Edit the provider and set **Provider API** to *Automatic* or Chat Completions. |
 | "No model list" / the model list is empty | Type the exact model ID from the provider's website. |
-| "This provider has no … endpoint at this address" or "answered with a web page" | Check the base URL (usually ends in `/v1`) and the **Provider API** field. |
+| "No supported API was found at this address", "This provider has no … endpoint" or "answered with a web page" | Check the base URL in the provider's documentation (it usually ends in `/v1`) and set **Provider API** to *Automatic*. |
+| "This provider does not support: …" after a session | Nothing to do. The provider refused optional parts of the requests, so they were left out ([Automatic adaptation](connections.md#automatic-adaptation)). |
+| "The provider did not complete … requests" after a session | The line below it says what to do. The full list is in `retry.log`. |
 | Requests fail after a long wait | Open `retry.log` in the cache folder to see the provider's error for each attempt ([Automatic retry](retries.md)). |
 | "Protoverta component is missing or broken" | Run the installer command again; it repairs the installation and keeps your settings. |
 | Behind a company proxy | Set `HTTPS_PROXY` (and `NO_PROXY` for local addresses); the local gateway is reached directly. |

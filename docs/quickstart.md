@@ -44,8 +44,8 @@ codex-ca
 Your browser opens the setup page. In **1 · Provider**:
 
 1. Paste your provider's **Base URL** and **API key**. The addresses of the tested providers are listed under [Tested providers](setup-page.md#tested-providers).
-2. Choose the **Provider API**: the API your provider offers.
-3. Select **Save provider**. The key is checked for free; nothing is generated.
+2. Leave **Provider API** on *Automatic*.
+3. Select **Save provider**. Setup finds the API your provider offers and checks the key for free; nothing is generated.
 
 ```{image} images/setup-page.png
 :alt: The CodexApter setup page with the Add provider form open

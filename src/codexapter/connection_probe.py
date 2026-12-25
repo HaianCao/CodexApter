@@ -11,8 +11,11 @@ providers' firewalls block Python's default User-Agent.
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from . import __version__
@@ -55,6 +58,19 @@ def _web_page(raw: bytes) -> bool:
 def _blocked_by_firewall(status: int | None, raw: bytes) -> bool:
     """Cloudflare refused this program (error 1010) before the provider saw the key."""
     return status == 403 and b"error code: 1010" in raw[:200]
+
+
+def _names_no_model(status: int | None, raw: bytes) -> bool:
+    """The endpoint exists: its 404 is about the model missing from the empty request."""
+    text = raw.lower()
+    about_address = any(word in text for word in (b"endpoint", b"path", b"route", b"url"))
+    return status == 404 and text.lstrip().startswith(b"{") and b"model" in text and not about_address
+
+
+def _hidden_not_found(status: int | None, raw: bytes) -> bool:
+    """Some providers answer an unknown address with another status and say so in the text."""
+    text = raw[:300].lower().replace(b" ", b"_")
+    return (status == 200 and b"404" in text and b"not_found" in text) or (status == 400 and b"invalid_path" in text)
 
 
 def _api_switched_off(status: int | None, raw: bytes) -> bool:
@@ -175,6 +191,10 @@ def check_connection(
             if method == "POST" and _api_switched_off(status, raw):
                 explanation = _provider_says(raw)
                 return None, 405, 0
+            if _hidden_not_found(status, raw) or (method == "POST" and status is not None and 300 <= status < 400):
+                return None, 404, rejected
+            if method == "POST" and _names_no_model(status, raw):
+                status = 400  # What other providers answer to an empty request.
             if status is not None and status >= 500:
                 explanation = _provider_says(raw)
             if status in (401, 403):
@@ -245,3 +265,49 @@ def check_connection(
         result.models_available = False
         result.notes.append("This provider has no model list. Enter the model ID yourself.")
     return result
+
+
+def _address_guesses(base_url: str) -> list[str]:
+    """The address as entered (without an endpoint), then with the usual API prefixes."""
+    base = base_url.strip().rstrip("/")
+    for suffix in ("/chat/completions", "/responses", "/messages", "/models"):
+        base = base.removesuffix(suffix)
+    if re.search(r"/v\d+$", base):
+        return [base]
+    return [base, base + "/v1", base + "/api/v1"]
+
+
+def find_api(
+    base_url: str,
+    token: str,
+    labels: dict[str, str],
+    probe_urls: Callable[[str, str], tuple[str, str]],
+    probe: Callable[..., ProbeResult] = check_connection,
+) -> tuple[str, str | None, ProbeResult]:
+    """Find which API a provider offers: ``(base URL, protocol or None, what was learned)``.
+
+    ``labels`` lists the protocols, best first. Only when nothing answers at the
+    address as entered are the usual prefixes tried. Never generates text.
+    """
+    guesses = _address_guesses(base_url)
+    usual = guesses[min(1, len(guesses) - 1)]  # With /v1, unless the address has a version.
+    first: ProbeResult | None = None
+    for base in guesses:
+
+        def check(protocol: str, base: str = base) -> ProbeResult:
+            return probe(*probe_urls(base, protocol), token, protocol_label=labels[protocol])
+
+        with ThreadPoolExecutor(len(labels)) as pool:
+            results = dict(zip(labels, pool.map(check, labels), strict=True))
+        for protocol, result in results.items():
+            if result.endpoint_available:
+                return base, protocol, result
+        # A refused key, a busy provider or no network: another address would not help.
+        for result in results.values():
+            if result.endpoint_available is None:
+                return usual, None, result
+        first = first or next(iter(results.values()))
+    assert first is not None
+    advice = "Check the base URL in the provider's documentation; it usually ends with /v1."
+    first.notes = [f"No supported API was found at this address. {advice}"]
+    return usual, None, first
