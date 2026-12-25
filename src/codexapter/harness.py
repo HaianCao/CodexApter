@@ -151,7 +151,9 @@ def exec_flags(prefix: list[str], overrides: list[str], extra: list[str]) -> tup
     for override in overrides:
         key, value = override.split("=", 1)
         names = _EXEC_FLAGS.get(key)
-        if names is None or (key == "agents.enabled" and not fresh):  # Only a new session takes that flag.
+        # Only a new session takes the agents flag, and ``exec review`` has no search flag.
+        refused = (not fresh) if key == "agents.enabled" else key == "web_search" and extra[1:2] == ["review"]
+        if names is None or refused:
             kept.append(override)
         elif not typed.intersection(names):
             if len(names) == 2:

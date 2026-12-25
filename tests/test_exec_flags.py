@@ -29,6 +29,11 @@ class ExecFlagTests(unittest.TestCase):
         self.assertIn("agents.enabled=false", kept)
         self.assertNotIn("--no-subagents", extra)
 
+    def test_review_keeps_the_web_search_setting(self):
+        kept, extra = flags(["exec", "review", "--uncommitted"])
+        self.assertEqual(kept, ['model_provider="p"', 'web_search="disabled"', "agents.enabled=false"])
+        self.assertEqual(extra, ["exec", "review", "--effort", "low", "--uncommitted"])
+
     def test_a_typed_flag_wins(self):
         kept, extra = flags(["exec", "--effort=high", "--subagents", "hi"])
         self.assertEqual(kept, ['model_provider="p"'])

@@ -34,6 +34,8 @@ from .toml_text import toml_value
 
 # Codex refuses to start when a custom provider uses one of its built-in IDs.
 _RESERVED_PROVIDER_IDS = frozenset({"openai", "ollama", "lmstudio"})
+#: Pictures and PDFs travel inside every request; Anthropic accepts 32 MB as well.
+MAX_REQUEST_BYTES = 32 * 1024 * 1024
 
 
 def codex_provider_id(provider_id: str) -> str:
@@ -216,7 +218,7 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
     if not token:
         raise LaunchError(f"Provider '{provider.id}' needs an API key for gateway mode.")
     try:
-        registry_options: dict[str, Any] = {}
+        registry_options: dict[str, Any] = {"max_body_bytes": MAX_REQUEST_BYTES}
         if model is not None:
             from protoverta.model_snapshot import ModelSnapshot, SnapshotModel
 

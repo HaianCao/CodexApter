@@ -143,6 +143,7 @@ class GatewayLaunchTests(unittest.TestCase):
                 assert policy.pop("retry_policy").enabled and callable(policy.pop("retry_log"))
                 assert policy == {
                     "client_profile": "codex",
+                    "max_body_bytes": 32 * 1024 * 1024,
                     "default_max_output_tokens": 16384,
                     "upstream_reasoning": "provider_default",
                     "namespace_tools": "flatten",

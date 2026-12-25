@@ -10,6 +10,9 @@ All notable changes to CodexApter are listed here. The format follows
 - The setup form opens by itself when nothing is configured, the model step appears once a provider exists, and rarely used options moved to **Advanced gateway options**. Technical notes that did not help were removed, errors stay visible next to the model list, and missing keys are pointed out.
 
 ### Fixed
+- `codex-ca exec -- review` works on translated providers; it stopped at an unknown `--web-search` option.
+- Conversations with several pictures or a large PDF no longer stop at 8 MB in gateway mode; the limit is now 32 MB.
+- A broken tool call, a repeated call ID or content from another provider no longer blocks a conversation on translated providers, and small provider deviations no longer end an answer.
 - On Windows, models that are not OpenAI's often failed to edit files: Codex tells them to use `apply_patch`, which there loses everything after the first line of the patch. They are now told to write files with PowerShell.
 - Setup and the model list work with providers whose website firewall blocks Python's default name (Cloudflare error 1010); this was reported as a rejected key. A provider that is down, paused, or does not offer the chosen API is now named as such, with its own message.
 - A conversation that outgrew the model's context window stayed stuck, because the provider's error was worded in a way Codex does not recognize. Codex now compacts it on your next message, in Direct mode too.
