@@ -21,7 +21,7 @@ def test_native_route_does_not_probe_harness_version(monkeypatch):
 
     provider = Provider("fixture", "Fixture", "https://example.invalid/v1", auth_secret_ref="main")
     config = Config(providers={"fixture": provider}, secrets={"main": SecretReference("main", env_var="FIXTURE_TOKEN")})
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "fixture.exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "fixture.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic")
     monkeypatch.setattr(launcher, "cross_protocol_overrides", lambda *_: pytest.fail("native route must not probe"))
     args, _ = launcher.build_invocation(config, provider, "model", "medium", [])

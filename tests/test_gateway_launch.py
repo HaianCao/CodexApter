@@ -16,7 +16,7 @@ class GatewayLaunchTests(unittest.TestCase):
     def test_pinned_gateway_never_enables_inherited_remote_catalog_discovery(self):
         with (
             patch("codexapter.harness.detect_version", return_value=(0, 166, 0)),
-            patch("codexapter.launcher.shutil.which", return_value="codex.exe"),
+            patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch("codexapter.launcher.resolve_token", return_value="synthetic"),
         ):
             argv, _ = build_invocation(
@@ -49,7 +49,7 @@ class GatewayLaunchTests(unittest.TestCase):
 
     def test_gateway_invocation_routes_codex_to_loopback_only(self):
         with (
-            patch("codexapter.launcher.shutil.which", return_value="codex.exe"),
+            patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch.dict("os.environ", {"CHAT_TOKEN": "upstream-secret"}),
             patch("codexapter.launcher.resolve_token", return_value="upstream-secret"),
         ):
@@ -70,7 +70,7 @@ class GatewayLaunchTests(unittest.TestCase):
 
     def test_gateway_provider_cannot_accidentally_launch_direct(self):
         with (
-            patch("codexapter.launcher.shutil.which", return_value="codex.exe"),
+            patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch("codexapter.launcher.resolve_token", return_value="upstream-secret"),
             self.assertRaises(LaunchError),
         ):
@@ -78,7 +78,7 @@ class GatewayLaunchTests(unittest.TestCase):
 
     def test_loopback_proxy_bypass_is_child_only_and_preserves_other_exclusions(self):
         with (
-            patch("codexapter.launcher.shutil.which", return_value="codex.exe"),
+            patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch("codexapter.launcher.resolve_token", return_value="secret"),
             patch.dict(
                 "os.environ",
@@ -112,7 +112,7 @@ class GatewayLaunchTests(unittest.TestCase):
     def test_display_name_quotes_are_valid_toml_overrides(self):
         self.provider.display_name = 'My "Router"'
         with (
-            patch("codexapter.launcher.shutil.which", return_value="codex.exe"),
+            patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch("codexapter.launcher.resolve_token", return_value="upstream-secret"),
         ):
             argv, _env = build_invocation(
@@ -180,7 +180,7 @@ class GatewayLaunchTests(unittest.TestCase):
                 },
             ),
             patch("codexapter.launcher.resolve_token", return_value="upstream-secret"),
-            patch("codexapter.launcher.shutil.which", return_value="codex.exe"),
+            patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch("codexapter.launcher.subprocess.run", return_value=types.SimpleNamespace(returncode=7)) as run,
         ):
             self.assertEqual(launch(self.config, self.provider, "model-id", "medium", []), 7)

@@ -8,6 +8,23 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
+def find_program(name: str) -> str | None:
+    """``shutil.which`` without the current folder, where Windows looks first.
+
+    A downloaded project may contain its own ``codex.exe`` or ``node.exe``;
+    starting the launcher in that folder must not run it.
+    """
+    found = shutil.which(name)
+    if os.name != "nt" or found is None or os.path.dirname(found) != os.curdir:
+        return found
+    for folder in os.get_exec_path():
+        for extension in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep):
+            candidate = Path(folder, name + extension)
+            if extension and candidate.is_absolute() and candidate.is_file():
+                return str(candidate)
+    return None
+
+
 def command_prefix(executable: str, command: str, package: str) -> list[str]:
     path = Path(executable)
     if path.suffix.lower() not in {".cmd", ".bat"}:
@@ -38,7 +55,7 @@ def command_prefix(executable: str, command: str, package: str) -> list[str]:
         if target.suffix.lower() not in {".js", ".mjs", ".cjs"}:
             raise ValueError(error)
         adjacent = path.parent / "node.exe"
-        node = str(adjacent) if adjacent.is_file() else shutil.which("node")
+        node = str(adjacent) if adjacent.is_file() else find_program("node")
         if not node or Path(node).suffix.lower() in {".cmd", ".bat", ".ps1"}:
             raise ValueError(error)
         if os.name == "nt" and Path(node).suffix.lower() not in {".exe", ".com"}:

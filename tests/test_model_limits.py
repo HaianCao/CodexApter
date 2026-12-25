@@ -28,7 +28,7 @@ def test_context_window_round_trips_and_becomes_a_codex_override(tmp_path, monke
     config, provider = _config(tmp_path, model_limits={"context_window": 131072})
     save(config)
     assert load(config.path).providers["demo"].model_limits == {"context_window": 131072}
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "codex.exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "codex.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic")
     argv, _ = launcher.build_invocation(config, provider, "vendor/model", "medium", [])
     assert "model_context_window=131072" in argv
@@ -36,7 +36,7 @@ def test_context_window_round_trips_and_becomes_a_codex_override(tmp_path, monke
 
 def test_no_override_without_a_configured_window(tmp_path, monkeypatch):
     config, provider = _config(tmp_path)
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "codex.exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "codex.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic")
     argv, _ = launcher.build_invocation(config, provider, "vendor/model", "medium", [])
     assert not any(arg.startswith("model_context_window") for arg in argv)
@@ -51,7 +51,7 @@ def test_invalid_model_limits_are_rejected(value):
 
 def test_reported_context_window_is_used_when_the_provider_sets_none(tmp_path, monkeypatch):
     config, provider = _config(tmp_path)
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "codex.exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "codex.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic")
     monkeypatch.setattr(
         launcher,

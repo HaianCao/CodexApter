@@ -143,6 +143,12 @@ def _ask(app: App, version: str) -> str:
             return "update" if answer == "1" else "skip"
 
 
+def _powershell() -> str:
+    """The system's own copy: a bare name would first be looked up in the current folder."""
+    folder = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0")
+    return str(folder / "powershell.exe")
+
+
 def _download_installer(app: App, version: str, folder: Path) -> list[str]:
     script = "install.ps1" if os.name == "nt" else "install.sh"
     url = f"https://raw.githubusercontent.com/HaianCao/{app.name}/v{version}/scripts/{script}"
@@ -156,7 +162,7 @@ def _download_installer(app: App, version: str, folder: Path) -> list[str]:
     # The command is already on PATH and the official CLI updates itself.
     if os.name == "nt":
         options = ["-NonInteractive", "-NoPathChanges", app.skip_cli_option]
-        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path), *options]
+        return [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path), *options]
     return ["bash", str(path), "--non-interactive", "--no-path-changes", "--skip-cli-install"]
 
 

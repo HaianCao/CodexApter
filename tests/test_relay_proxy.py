@@ -8,7 +8,7 @@ from codexapter.config import Config, Provider, SecretReference
 
 @pytest.mark.parametrize("relay", [None, "http://127.0.0.1:8765/v1"])
 def test_relay_is_reached_without_the_proxy(monkeypatch, tmp_path, relay):
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "codex.exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "codex.exe")
     monkeypatch.setenv("CODEX_CA_ENV_FILE", str(tmp_path / ".env"))
     monkeypatch.setenv("P_TOKEN", "synthetic")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.test:8080")

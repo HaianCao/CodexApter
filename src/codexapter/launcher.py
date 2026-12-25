@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import os
 import secrets
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from .agent_models import agent_overrides
 from .catalog import cached_model_limits
-from .command import command_prefix, foreground_child
+from .command import command_prefix, find_program, foreground_child
 from .config import (
     Config,
     Provider,
@@ -126,7 +125,7 @@ def build_invocation(
 ) -> tuple[list[str], dict[str, str]]:
     """The command line and environment that start Codex with this provider."""
     configured_base_url = _check_provider(provider)
-    executable = shutil.which("codex")
+    executable = find_program("codex")
     if not executable:
         raise LaunchError("Codex CLI was not found on PATH.")
     try:

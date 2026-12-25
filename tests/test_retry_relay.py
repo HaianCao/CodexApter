@@ -172,7 +172,7 @@ class RetryConfigTests(unittest.TestCase):
             providers={"demo": provider}, secrets={"demo-key": SecretReference("demo-key", env_var="DEMO_KEY")}
         )
         with (
-            patch("codexapter.launcher.shutil.which", return_value="codex.exe"),
+            patch("codexapter.command.shutil.which", return_value="codex.exe"),
             patch.dict("os.environ", {"DEMO_KEY": "secret"}),
         ):
             relayed, _ = build_invocation(config, provider, "m", "medium", [], relay_url="http://127.0.0.1:5000/v1")
