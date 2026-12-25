@@ -437,7 +437,7 @@ def serve(config: Config) -> int:
         page = _HTML
         brand = "CodexApter"
         token = session_token
-        token_header = _APP["header"]
+        token_header = str(_APP["header"])
 
         def _get(self, path: str, query: dict[str, str]) -> None:
             provider = config.providers.get(query.get("provider", ""))
@@ -573,6 +573,7 @@ def serve(config: Config) -> int:
     Handler.port = server.server_port
     url = f"http://127.0.0.1:{server.server_port}/?token={session_token}"
     print("Opened CodexApter setup in your browser. Press Ctrl+C here to stop the local server.")
+    print(f"If no page opened, use this address on this computer: {url}", flush=True)
     webbrowser.open(url)
     try:
         server.serve_forever()

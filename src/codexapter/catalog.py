@@ -337,7 +337,7 @@ def _direct_models(
             if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()
         }
     )
-    info = []
+    info: list[dict[str, Any]] = []
     for item in data:
         if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip() and len(info) < 10000:
             limits = _present_limits(item)
