@@ -42,6 +42,15 @@ def _entry(line: str) -> tuple[str, str] | None:
     return name, value
 
 
+def checked_key(value: object) -> str:
+    """The key without surrounding spaces, if it can be sent in an HTTP header."""
+    if not isinstance(value, str) or not value.strip() or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ConfigError("API key cannot be empty or contain control characters.")
+    if not value.strip().isascii():
+        raise ConfigError("The API key contains a letter or quotation mark that keys never have. Copy it again.")
+    return value.strip()
+
+
 def read_keys(path: Path) -> dict[str, str]:
     return dict(entry for line in _lines(path) if (entry := _entry(line)) is not None)
 

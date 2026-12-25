@@ -335,7 +335,7 @@ class _Handler(BaseHTTPRequestHandler):
         # A Messages client expects an HTTP error for a failure before output.
         try:
             detail = json.loads(data).get("error") if data is not None else None
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             detail = None
         if not isinstance(detail, dict):
             detail = {"type": "api_error", "message": "Provider stream ended before any content"}

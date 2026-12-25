@@ -375,3 +375,21 @@ def test_an_unreadable_answer_counts_as_unreachable(answer):
     result = check_connection(models_url, endpoint_url, "fake", protocol_label="X", opener=opener)
     assert result.auth_mode is None
     assert "Could not reach the provider" in result.notes[0]
+
+
+@pytest.mark.parametrize("raw", [b"[" * 4096, b"null", b'{"error":{"code":5,"type":[],"message":{}}}', b"\xff"])
+@pytest.mark.parametrize("status", [200, 204, 307, 400, 403, 404, 418, 503])
+def test_no_answer_can_break_the_check(raw, status):
+    def opener(request, timeout):
+        response = _Response(status, None)
+        response.read = lambda size: raw
+        return response
+
+    result = check_connection("https://p.test/models", "https://p.test/x", "k", protocol_label="API", opener=opener)
+    assert all(isinstance(note, str) for note in result.notes)
+    assert friendly_http_error(status, raw)
+
+
+def test_half_an_emoji_in_a_provider_message_can_be_shown():
+    message = friendly_http_error(503, b'{"error":{"message":"busy \\ud83d"}}')
+    assert "busy ?" in message

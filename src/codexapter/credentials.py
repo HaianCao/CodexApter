@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Config, Provider, config_path
 from .errors import CredentialError
-from .key_file import delete_keys, read_keys, save_key
+from .key_file import checked_key, delete_keys, read_keys, save_key
 from .settings_store import user_path
 
 
@@ -33,15 +33,14 @@ def resolve_token(config: Config, provider: Provider, *, required: bool = True) 
     value = read_keys(env_file_path(config)).get(reference.env_var) or os.environ.get(reference.env_var)
     if not value and required:
         raise CredentialError(f"Missing credential '{reference.env_var}' for provider '{provider.id}'.")
-    return value
+    return checked_key(value) if value else value
 
 
 def store_token(env_var: str, token: str, path: Path | None = None, *, config: Config | None = None) -> None:
     """Store a token in the adapter .env file beside the config, never in TOML or logs."""
     if not token:
         return
-    if "\n" in token or "\r" in token or "\0" in token:
-        raise CredentialError("API key must be a single line.")
+    token = checked_key(token)
     save_key(path or env_file_path(config), env_var, token)
     os.environ[env_var] = token
 

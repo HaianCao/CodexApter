@@ -43,14 +43,11 @@ def _headers(style: str, token: str) -> dict[str, str]:
 def _message(raw: bytes) -> str:
     try:
         payload = json.loads(raw.decode("utf-8", "replace"))
-    except ValueError:
+    except (ValueError, RecursionError):
         return raw[:200].decode("utf-8", "replace")
     error = payload.get("error") if isinstance(payload, dict) else None
-    if isinstance(error, dict) and isinstance(error.get("message"), str):
-        return error["message"][:200]
-    if isinstance(error, str):
-        return error[:200]
-    return ""
+    text = error.get("message") if isinstance(error, dict) else error
+    return text[:200].encode("utf-8", "replace").decode() if isinstance(text, str) else ""
 
 
 def _web_page(raw: bytes) -> bool:
@@ -83,7 +80,7 @@ def _api_switched_off(status: int | None, raw: bytes) -> bool:
     try:
         error = json.loads(raw.decode("utf-8", "replace"))["error"]
         code, kind = str(error.get("code") or ""), str(error.get("type") or "")
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return False
     return code.endswith("_disabled") or (status == 403 and kind == "permission_error")
 

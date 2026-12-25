@@ -6,7 +6,7 @@ import pytest
 
 from codexapter import settings_store
 from codexapter.errors import ConfigError
-from codexapter.key_file import delete_keys, read_keys, save_key
+from codexapter.key_file import checked_key, delete_keys, read_keys, save_key
 
 
 @pytest.fixture
@@ -81,3 +81,11 @@ def test_the_home_folder_of_an_unknown_user_is_only_a_missing_file(monkeypatch):
 
     monkeypatch.setattr(settings_store.Path, "expanduser", unknown)
     assert settings_store.user_path("~nobody/keys").parts == ("~nobody", "keys")
+
+
+@pytest.mark.parametrize("value", ["", "  ", None, "a\nb", "a\0", "“synthetic”", "clé"])
+def test_a_key_that_cannot_be_sent_is_refused(value):
+    with pytest.raises(ConfigError) as error:
+        checked_key(value)
+    assert "synthetic" not in str(error.value)
+    assert checked_key(" synthetic ") == "synthetic"
