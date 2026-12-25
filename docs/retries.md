@@ -7,7 +7,7 @@ When a provider fails with a temporary error, CodexApter waits and sends the sam
 | rate limits, overloaded or unavailable providers, server errors, network failures, streams that fail before any output, backend mismatches, unrecognised errors | rejected key, no credit, unknown model, context too long, content policy, invalid request |
 
 - Output that already reached Codex is never sent again.
-- Defaults: up to **10 retries**, about **60 s** apart (± 20 %, at least the provider's `Retry-After`), **30 minutes** at most.
+- Defaults: up to **10 retries**, about **60 s** apart (± 20 %), **30 minutes** at most. If the provider names a time, that is used instead; a short one doubles with each retry, up to 60 s.
 - An error that Protoverta does not know and that stays the same is shown after 2 retries.
 - If a provider takes a request and sends nothing at all, the request is sent once more: after two minutes in gateway mode, four in Direct mode.
 - Press **Esc** in Codex to cancel; the wait stops too.

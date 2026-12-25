@@ -19,6 +19,8 @@ All notable changes to CodexApter are listed here. The format follows
 - **Run Codex** now remembers the chosen provider, model and effort. It used to apply to one session unless **Save as default** was selected.
 
 ### Fixed
+- **Shorter waits.** When a busy provider says how soon to try again, the retry follows that instead of waiting a minute.
+- In gateway mode, a model that calls a tool by a wrong name is told the real names instead of repeating the call.
 - When the conversation and the output limit together no longer fitted the model's context window, every request failed. The limit is now lowered to the room that is left, or Codex compacts the conversation, in Direct mode too.
 - An unknown error that never changes is shown after two retries instead of ten.
 - An interrupted parallel tool call, or a damaged or unsupported picture or PDF, no longer blocks a conversation on translated providers.
