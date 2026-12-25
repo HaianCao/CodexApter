@@ -78,12 +78,20 @@ MINIMUM_SCHEMA_VERSION = (0, 166, 0)
 
 
 def schema_supported(version: tuple[int, int, int] | None) -> TypeGuard[tuple[int, int, int]]:
-    """True for verified releases and newer 0.x releases using the same settings."""
-    return version is not None and version[0] == 0 and version >= MINIMUM_SCHEMA_VERSION
+    """True for every release since the settings appeared; Codex updates itself."""
+    return version is not None and version >= MINIMUM_SCHEMA_VERSION
 
 
 def describe(version: tuple[int, int, int] | None) -> str:
     return "an unknown version" if version is None else ".".join(map(str, version))
+
+
+def newer_release_note(version: tuple[int, int, int]) -> str:
+    """One sentence for every feature, so a launch shows it once."""
+    return (
+        f"Codex CLI {describe(version)} is newer than the release CodexApter was tested with "
+        f"({describe(max(VERIFIED_VERSIONS))}). If something misbehaves, update CodexApter."
+    )
 
 
 def require_schema(
@@ -94,12 +102,8 @@ def require_schema(
         raise exception(
             f"{feature} requires Codex CLI {describe(MINIMUM_SCHEMA_VERSION)} or newer; found {describe(version)}. Update Codex or choose Inherit harness settings."
         )
-    if version not in VERIFIED_VERSIONS:
-        warnings.warn(
-            f"{feature} is verified with Codex CLI {', '.join(sorted(map(describe, VERIFIED_VERSIONS)))}; continuing with the same settings on {describe(version)}.",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+    if version > max(VERIFIED_VERSIONS):
+        warnings.warn(newer_release_note(version), RuntimeWarning, stacklevel=3)
     return version
 
 
@@ -108,15 +112,11 @@ def cross_protocol_overrides(prefix: list[str]) -> list[str]:
     settings = ['model_reasoning_summary="none"', "features.multi_agent=false", 'web_search="disabled"']
     if schema_supported(version):
         settings.append("agents.enabled=false")
-        if version not in VERIFIED_VERSIONS:
-            warnings.warn(
-                f"Codex CLI {describe(version)} is newer than the verified translated-route releases; retaining the same conservative settings. Subagents remain unverified.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
+        if version > max(VERIFIED_VERSIONS):
+            warnings.warn(newer_release_note(version), RuntimeWarning, stacklevel=2)
     elif version != (0, 164, 0):
         warnings.warn(
-            "Codex CLI version is not verified for translated routes; retaining conservative compatibility settings. Subagents remain unverified.",
+            f"Codex CLI version is not verified for translated providers (found {describe(version)}). Update Codex to {describe(MINIMUM_SCHEMA_VERSION)} or newer.",
             RuntimeWarning,
             stacklevel=2,
         )

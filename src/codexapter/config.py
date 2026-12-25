@@ -269,10 +269,14 @@ class Config:
 
     def resolve(self, provider: str | None, model: str | None, reasoning: str | None) -> tuple[Provider, str, str]:
         requested_provider = provider or self.defaults.provider
-        requested_model = model or self.defaults.model
+        requested_model = model
+        # The default model belongs to one provider only; another provider
+        # would be asked for a model it does not serve.
+        if not model and (not provider or provider == self._default_model_provider()):
+            requested_model = self.defaults.model
         if requested_model and requested_model in self.models:
             alias = self.models[requested_model]
-            if requested_provider and requested_provider != alias.provider:
+            if provider and provider != alias.provider:
                 raise ConfigError(f"Model alias '{alias.name}' belongs to provider '{alias.provider}'.")
             requested_provider = alias.provider
             requested_model = alias.model_id
@@ -284,8 +288,12 @@ class Config:
             raise ConfigError(f"Unknown provider '{requested_provider}'.")
         resolved_model = requested_model or selected.default_model
         if not resolved_model:
-            raise ConfigError("No model selected. Run 'codex-ca setup'.")
+            raise ConfigError(f"No model selected for {selected.display_name}. Add -m MODEL or run 'codex-ca setup'.")
         return selected, resolved_model, reasoning or self.defaults.reasoning_effort
+
+    def _default_model_provider(self) -> str | None:
+        alias = self.models.get(self.defaults.model or "")
+        return alias.provider if alias else self.defaults.provider
 
 
 @overload

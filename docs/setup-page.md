@@ -15,7 +15,7 @@ The page has two steps, top to bottom.
 
 ## 1 · Provider
 
-When no provider is saved yet, the page shows only **＋ Add**: select it to open the form. Later, choose the active provider from the list, or use **＋ Add**, **Edit selected** and **Delete selected**.
+When no provider is saved yet, the form is already open. Later, choose the active provider from the list, or use **＋ Add**, **Edit selected** and **Delete selected**.
 
 | Field | What to enter |
 |---|---|
@@ -25,7 +25,7 @@ When no provider is saved yet, the page shows only **＋ Add**: select it to ope
 
 Select **Save provider**. Setup then:
 
-- derives the provider's name and ID from the address;
+- derives the provider's name and ID from the address (a second provider on the same address gets its own name, such as *OpenRouter 2*);
 - checks the key with a free request (nothing is generated), and tells you if the key is rejected or the address has no such API;
 - picks the authentication (`Authorization: Bearer` or `x-api-key`) and the [connection mode](connections.md) automatically.
 
@@ -49,15 +49,15 @@ AgentRouter accepts only its official CLIs, so it always runs **Direct** and its
 | Control | What it does |
 |---|---|
 | **Model ID** | Start typing to search the provider's model list, or type an exact model ID. |
-| **↻ Refresh models** | Reload the model list from the provider (it is cached for an hour). |
+| **↻ Refresh models** | Reload the model list from the provider (this also happens each time you open the page or switch provider). |
 | **Reasoning effort** | How hard the model thinks: `low`, `medium` or `high`, when the model supports it. |
 | **Save as default** | Save provider, model and effort for future `codex-ca` launches. |
 | **Run Codex** | Close the page and start Codex in the terminal with this selection, for this session only. |
 
-The model's context window are taken from the provider's model list when it reports them (OpenRouter and TokenHarbor do; NVIDIA NIM does not). Set them yourself under **More settings → Model limits** if needed.
+The model's context window is taken from the provider's model list when it reports them (OpenRouter and TokenHarbor do; NVIDIA NIM does not). Set it yourself under **More settings** if needed.
 
 ## Other things on the page
 
 - **Dark mode** toggle in the top-right corner.
-- **Last session diagnostics** at the bottom, when diagnostics are enabled, shows the report of the previous session (no prompts or keys).
+- **Last session diagnostics** at the bottom shows the report of the previous session (no prompts or keys) once you have set a diagnostics directory.
 - The page uses a one-time access token and stops when you run Codex or close it with `Ctrl+C` in the terminal.

@@ -62,11 +62,20 @@ def friendly_http_error(status: int, raw: bytes = b"") -> str:
         return f"The provider reports no credit or quota left (HTTP {status}). Top up the account, then try again."
     if status == 404:
         return "This provider has no model list at this address (HTTP 404). Enter the model ID yourself, or check the base URL."
+    if 300 <= status < 400:
+        return f"The provider redirected this address (HTTP {status}). Check the base URL; your key was not forwarded."
     if status == 429:
         return "The provider is rate limiting requests (HTTP 429). Try again in a moment."
     if status >= 500:
         return f"The provider had a server error (HTTP {status}). Try again later."
     return f"The provider answered HTTP {status}."
+
+
+UNREACHABLE = "Could not reach the provider. Check the base URL and your network."
+UNREADABLE_MODEL_LIST = (
+    "This address did not return a readable model list. Check the base URL (it usually ends with /v1), "
+    "or enter the model ID yourself."
+)
 
 
 @dataclass

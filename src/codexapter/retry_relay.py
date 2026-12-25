@@ -77,6 +77,13 @@ UPSTREAM_TIMEOUT_SECONDS = 600
 _CHUNK = 65536
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects: urllib would resend the API key to whatever host is named."""
+
+    def redirect_request(self, *_args: Any) -> None:
+        return None
+
+
 class _ClientGone(Exception):
     """The CLI closed the connection (the user cancelled the turn)."""
 
@@ -139,7 +146,7 @@ class RetryRelay(ThreadingHTTPServer):
         self.protocol = protocol
         self.log = log or (lambda message: None)
         self.state = RetryState()
-        self.opener = urllib.request.build_opener()
+        self.opener = urllib.request.build_opener(_NoRedirect())
         super().__init__(("127.0.0.1", 0), _Handler)
 
     @property
@@ -249,6 +256,14 @@ class _Handler(BaseHTTPRequestHandler):
                     response = server.opener.open(request, timeout=UPSTREAM_TIMEOUT_SECONDS)
                 except urllib.error.HTTPError as error:
                     payload = error.read()
+                    if 300 <= error.code < 400:
+                        reason = f"redirect refused (HTTP {error.code})"
+                        give_up(reason)
+                        self._send_error(
+                            f"The provider redirected this request (HTTP {error.code}). "
+                            "The API key was not forwarded; check the base URL."
+                        )
+                        return
                     error_class = classify(error.code, payload)
                     reason = describe(error_class, error.code, payload)
                     if retry(error_class, error.code, error.headers, reason):
@@ -261,14 +276,7 @@ class _Handler(BaseHTTPRequestHandler):
                     if retry("network", None, None, reason):
                         continue
                     give_up(reason)
-                    message = {
-                        "type": "error",
-                        "error": {
-                            "type": "api_error",
-                            "message": f"Provider unreachable after {attempt} retries: {error}",
-                        },
-                    }
-                    self._send(502, {"Content-Type": "application/json"}, json.dumps(message).encode(), final=True)
+                    self._send_error(f"Provider unreachable after {attempt} retries: {error}")
                     return
                 with response:
                     if "text/event-stream" not in response.headers.get("Content-Type", ""):
@@ -320,6 +328,10 @@ class _Handler(BaseHTTPRequestHandler):
             json.dumps({"type": "error", "error": detail}).encode(),
             final=True,
         )
+
+    def _send_error(self, message: str) -> None:
+        body = {"type": "error", "error": {"type": "api_error", "message": message}}
+        self._send(502, {"Content-Type": "application/json"}, json.dumps(body).encode(), final=True)
 
     def _headers(self, headers: Any, final: bool) -> None:
         for name, value in headers.items():

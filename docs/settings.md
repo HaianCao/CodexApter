@@ -14,8 +14,6 @@ Filled in automatically from the address; change them only if you need to.
 | **Use the local Protoverta gateway** | On (recommended) for every provider; required for Chat Completions and Anthropic Messages. Off means *Direct* (Responses only). |
 | **Automatically discover models from /models** | Turn off if the provider has no model list; then type model IDs yourself. |
 | **Model context window tokens** | The model's real context window, so Codex's auto-compaction starts in time. Empty: taken from the model list, else Codex's default. |
-| **Default output token limit** | *Gateway, Messages providers.* Output limit used when Codex sends none (default 16384). |
-| **Client tool search** | *Disabled* (default) or *Emulate using a function* on Chat/Messages routes. |
 
 ## Agent models
 
@@ -27,22 +25,31 @@ Which model Codex's subagents use (see [Advanced](advanced.md#subagents)).
 | **Default model ID** | *Custom only.* Exact model ID for subagents. |
 | **Agent default effort** | *Custom only.* Same as launch, or low/medium/high. |
 
-## Reasoning settings
+## Advanced gateway options
+
+The remaining settings are grouped under **Advanced gateway options**. Most people never need them.
+
+| Setting | Meaning |
+|---|---|
+| **Default output token limit** | *Gateway, Messages providers.* Output limit used when Codex sends none (default 16384). |
+| **Client tool search** | *Disabled* (default) or *Emulate using a function* on Chat/Messages routes. |
+| **Preserve public reasoning text (Chat → Responses)** | For Chat providers that return unsigned `reasoning_content`: keep it separate from the answer as `reasoning_text`. |
+
+### Reasoning settings
 
 | Setting | Meaning |
 |---|---|
 | **Compatibility** | *Automatic* (recommended) keeps public reasoning as Responses `reasoning_text` when the route supports it and omits what cannot be represented. Manual options: *provider default / client effort*, *disable — standard API*, *disable — OpenRouter* (gateway). Disabling is a request; some models ignore or reject it. |
 
-## Mid-conversation system support
+### Mid-conversation system support
 
 *Gateway, Messages providers.*
 
 | Setting | Meaning |
 |---|---|
 | **Provider-verified model IDs** | One exact model ID per line, only if the provider confirms system messages in the middle of a conversation. |
-| **Preserve public reasoning text (Chat → Responses)** | For Chat providers that return unsigned `reasoning_content`: keep it separate from the answer as `reasoning_text`. |
 
-## Gateway runtime limits
+### Gateway runtime limits
 
 *Gateway.* Empty uses the default shown.
 
@@ -56,7 +63,7 @@ Which model Codex's subagents use (see [Advanced](advanced.md#subagents)).
 | Stream items | 1024 |
 | Tool argument bytes | 8388608 (8 MiB) |
 
-## Provider profiles, shared quota and retries
+### Provider profiles, shared quota and retries
 
 *Gateway.* Empty keeps the normal behaviour.
 
@@ -79,7 +86,7 @@ Which model Codex's subagents use (see [Advanced](advanced.md#subagents)).
 
 These are separate from [automatic retry](retries.md), which is on by default.
 
-## Model compatibility checks
+### Model compatibility checks
 
 *Gateway.*
 

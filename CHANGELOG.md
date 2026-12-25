@@ -7,6 +7,19 @@ All notable changes to CodexApter are listed here. The format follows
 
 ### Changed
 - Simpler setup page: one column, three essential fields (base URL, API key, API type) and every optional setting in one collapsed **More settings** section. The tested-provider picker is gone: select **Add** and paste the base URL (the tested providers' addresses are in the documentation). Empty provider controls are hidden.
+- The setup form opens by itself when nothing is configured, the model step appears once a provider exists, and rarely used options moved to **Advanced gateway options**. Technical notes that did not help were removed, errors stay visible next to the model list, and missing keys are pointed out.
+
+### Fixed
+- In Direct mode with automatic retry, a redirect from the provider could send the API key to another host. Redirects are now refused.
+- In Direct mode, a system proxy (`HTTP_PROXY`/`HTTPS_PROXY`) no longer captures Codex's local connection to the retry relay.
+- `codex-ca run -p NAME` uses that provider's own model instead of the default provider's model. **Save as default** now also remembers the model for the provider.
+- Model list errors in gateway mode name the cause (rejected key, wrong address, provider error) instead of "failed validation or exceeded its resource budget".
+- Adding a second provider on the same address no longer silently replaces the first one.
+- Setup showed the effort choice as "not applied" on some translated providers although it is sent.
+- Compatibility notes print as one short line, once, and a future major Codex release no longer blocks launching.
+- Providers whose ID is `openai`, `ollama` or `lmstudio` (setup derives `openai` from api.openai.com) made Codex refuse to start; Codex now sees `openai-ca` and so on.
+- `-m ALIAS` works for an alias of a provider that is not the default.
+- Setup keeps the provider you just saved selected, and **Cancel** after **Add** keeps the previous selection.
 
 ### Added
 - Documentation site (GitHub Pages) with quick start, installation, setup page guide, optional settings, commands, connections, retries, configuration file, troubleshooting and security. The README is now a short overview that links to it.

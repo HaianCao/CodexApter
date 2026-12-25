@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import warnings
 from pathlib import Path
 
 from .config import load
@@ -9,6 +10,15 @@ from .diagnostics import doctor
 from .errors import AdapterError
 from .launcher import launch
 from .web import serve
+
+_shown_notes: set[str] = set()
+
+
+def _show_warning(message, category, filename, lineno, file=None, line=None) -> None:
+    """Print a compatibility note once, without Python's file name and source line."""
+    if str(message) not in _shown_notes:
+        _shown_notes.add(str(message))
+        print(f"Note: {message}", file=sys.stderr)
 
 
 def _add_selection(parser: argparse.ArgumentParser) -> None:
@@ -62,6 +72,7 @@ def _without_separator(items: list[str]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    warnings.showwarning = _show_warning
     try:
         config = load(args.config, allow_legacy_protocols=args.command == "setup")
         if args.command is None and not config.providers:

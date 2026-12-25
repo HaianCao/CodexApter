@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .config import Config, Provider, cache_path, migrate_legacy_cache
+from .connection_probe import UNREACHABLE, UNREADABLE_MODEL_LIST, friendly_http_error
 from .credentials import resolve_token
 from .errors import DiscoveryError
 from .http_deadline import Deadline, DeadlineHTTPHandler, DeadlineHTTPSHandler, attach_deadline
@@ -91,6 +92,21 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _open(request, *, timeout):
     return build_opener(_NoRedirect(), DeadlineHTTPHandler(), DeadlineHTTPSHandler()).open(request, timeout=timeout)
+
+
+def _open_catalog(provider: Provider, request, *, timeout):
+    """Open a model-list request, turning provider errors into one actionable sentence."""
+    try:
+        return _open(request, timeout=timeout)
+    except HTTPError as exc:
+        try:
+            body = exc.read(4096) if exc.fp is not None else b""
+        except (OSError, ValueError):
+            body = b""
+        exc.close()
+        raise DiscoveryError(f"{provider.display_name}: {friendly_http_error(exc.code, body)}") from None
+    except (URLError, OSError, HTTPException):
+        raise DiscoveryError(f"{provider.display_name}: {UNREACHABLE}") from None
 
 
 def _identity(provider: Provider, config=None, *, token=_UNSET) -> dict:
@@ -295,17 +311,15 @@ def fetch_models(
                 if not path.is_absolute():
                     path = (config.path.parent if config.path else Path.cwd()) / path
                 policy = CatalogPolicy.load(path, provider.base_url)
-            options = {}
-            if budget is not None:
+            with nullcontext(budget) if budget is not None else Deadline(timeout) as active_budget:
 
                 def upstream_open(request, *, timeout):
-                    attach_deadline(request, budget)
-                    return _open(request, timeout=min(timeout, budget.remaining()))
+                    attach_deadline(request, active_budget)
+                    return _open_catalog(provider, request, timeout=min(timeout, active_budget.remaining()))
 
-                options["upstream_open"] = upstream_open
-            # Skip mode lists every model with a valid ID; malformed optional
-            # metadata such as token limits is dropped, never guessed.
-            items = fetch_catalog(provider.base_url, headers, policy, **options)
+                # Skip mode lists every model with a valid ID; malformed optional
+                # metadata such as token limits is dropped, never guessed.
+                items = fetch_catalog(provider.base_url, headers, policy, upstream_open=upstream_open)
             _note_skipped(items)
             info = [item.as_dict() for item in items]
         except ImportError:
@@ -313,7 +327,7 @@ def fetch_models(
                 "Gateway discovery needs the Protoverta component. Run the installer command again to repair it."
             ) from None
         except (ValueError, OSError, TypeError):
-            raise DiscoveryError("Gateway catalog failed validation or exceeded its resource budget.") from None
+            raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}") from None
         models = [item["id"] for item in info]
         if not models:
             raise DiscoveryError("Model discovery returned no usable model IDs.")
@@ -327,23 +341,14 @@ def fetch_models(
     try:
         with nullcontext(budget) if budget is not None else Deadline(timeout) as active_budget:
             attach_deadline(request, active_budget)
-            with _open(request, timeout=active_budget.remaining()) as response:
+            with _open_catalog(provider, request, timeout=active_budget.remaining()) as response:
                 raw = response.read(8_000_001)
                 active_budget.remaining()
                 if len(raw) > 8_000_000:
                     raise DiscoveryError("Model discovery response is too large (limit: 8 MB).")
                 payload = _decode_json(raw)
-    except HTTPError as exc:
-        try:
-            body = exc.read(4096) if exc.fp is not None else b""
-        except (OSError, ValueError):
-            body = b""
-        exc.close()
-        from .connection_probe import friendly_http_error
-
-        raise DiscoveryError(f"{provider.display_name}: {friendly_http_error(exc.code, body)}") from None
-    except (URLError, OSError, UnicodeError, ValueError, RecursionError, HTTPException) as exc:
-        raise DiscoveryError(f"Model discovery failed for '{provider.id}': {type(exc).__name__}.") from None
+    except (OSError, ValueError, RecursionError, HTTPException):
+        raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}") from None
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, list):
         raise DiscoveryError("Model discovery response does not contain a 'data' list.")

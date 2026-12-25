@@ -6,6 +6,7 @@ import os
 import secrets
 import threading
 import webbrowser
+from dataclasses import replace
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,13 @@ def detect_connection(config: Config, body: dict, probe=check_connection) -> tup
     return body, notes
 
 
+def _has_key(config: Config, provider: Provider) -> bool:
+    try:
+        return bool(resolve_token(config, provider, required=False))
+    except AdapterError:
+        return False  # A broken key reference must not keep the page from opening.
+
+
 def public_config(config: Config) -> dict:
     return {
         "defaults": vars(config.defaults),
@@ -123,6 +131,7 @@ def public_config(config: Config) -> dict:
                 "agent_models": provider.agent_models,
                 "model_limits": provider.model_limits,
                 "auth_secret_ref": provider.auth_secret_ref,
+                "has_key": _has_key(config, provider),
                 "default_model": provider.default_model,
                 "discovery": vars(provider.discovery),
             }
@@ -395,7 +404,9 @@ def serve(config: Config) -> int:
                     current = config.providers.get(provider.id)
                     if (
                         run_request is not None
-                        or current != provider
+                        or current is None
+                        # Choosing a default model does not affect the model list.
+                        or replace(current, default_model=provider.default_model) != provider
                         or _identity(current, config) != identity
                         or (entries and entries[0]["identity"] != identity)
                     ):
@@ -536,6 +547,8 @@ def serve(config: Config) -> int:
                     updated = copy.deepcopy(config)
                     updated.defaults.provider = provider.id
                     updated.defaults.model = model
+                    # Also used by `-p` when another provider is the default.
+                    updated.providers[provider.id].default_model = model
                     updated.defaults.reasoning_effort = str(body.get("reasoning", "medium"))
                     if updated.defaults.reasoning_effort not in {"low", "medium", "high"}:
                         raise ConfigError("Reasoning effort must be low, medium, or high.")

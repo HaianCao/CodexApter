@@ -32,6 +32,14 @@ from .provider_url import bypass_loopback_proxy
 from .subagents import subagent_overrides
 from .toml_text import toml_value
 
+# Codex refuses to start when a custom provider uses one of its built-in IDs.
+_RESERVED_PROVIDER_IDS = frozenset({"openai", "ollama", "lmstudio"})
+
+
+def codex_provider_id(provider_id: str) -> str:
+    """The ID Codex sees; it stays the configured one unless Codex reserves it."""
+    return f"{provider_id}-ca" if provider_id in _RESERVED_PROVIDER_IDS else provider_id
+
 
 def _retry_idle_ms(policy) -> int:
     """Codex's stream idle timeout must outlast the retry waits."""
@@ -85,6 +93,8 @@ def build_invocation(
         bypass_loopback_proxy(env)
     elif provider.protocol == "responses" and provider.execution_mode in {"direct", "auto"}:
         base_url = relay_url or configured_base_url
+        if relay_url:
+            bypass_loopback_proxy(env)
     else:
         raise LaunchError(f"Provider '{provider.id}' needs gateway mode for protocol '{provider.protocol}'.")
     if not provider.auth_secret_ref:
@@ -97,22 +107,23 @@ def build_invocation(
     # These runtime overrides deliberately select the custom provider rather than
     # Codex's default ChatGPT/OpenAI provider. Config keys follow the official
     # Codex custom-provider schema; argv is passed as a list, never via a shell.
+    codex_id = codex_provider_id(provider.id)
     overrides = [
-        f"model_provider={toml_value(provider.id, ensure_ascii=True)}",
-        f"model_providers.{provider.id}.name={toml_value(provider.display_name, ensure_ascii=True)}",
-        f"model_providers.{provider.id}.base_url={toml_value(base_url, ensure_ascii=True)}",
-        f"model_providers.{provider.id}.env_key={toml_value(env_name, ensure_ascii=True)}",
-        f'model_providers.{provider.id}.wire_api="responses"',
-        f"model_providers.{provider.id}.requires_openai_auth=false",
-        f"model_providers.{provider.id}.supports_websockets=false",
+        f"model_provider={toml_value(codex_id, ensure_ascii=True)}",
+        f"model_providers.{codex_id}.name={toml_value(provider.display_name, ensure_ascii=True)}",
+        f"model_providers.{codex_id}.base_url={toml_value(base_url, ensure_ascii=True)}",
+        f"model_providers.{codex_id}.env_key={toml_value(env_name, ensure_ascii=True)}",
+        f'model_providers.{codex_id}.wire_api="responses"',
+        f"model_providers.{codex_id}.requires_openai_auth=false",
+        f"model_providers.{codex_id}.supports_websockets=false",
         f"model_reasoning_effort={toml_value(reasoning, ensure_ascii=True)}",
     ]
     policy = retry_policy(config)
     if policy.enabled and policy.max_retries and (relay_url or provider.execution_mode == "gateway"):
         # One retry layer: the relay or the gateway waits and resends, so
         # Codex's own quick request retries would multiply every cycle.
-        overrides.append(f"model_providers.{provider.id}.request_max_retries=0")
-        overrides.append(f"model_providers.{provider.id}.stream_idle_timeout_ms={_retry_idle_ms(policy)}")
+        overrides.append(f"model_providers.{codex_id}.request_max_retries=0")
+        overrides.append(f"model_providers.{codex_id}.stream_idle_timeout_ms={_retry_idle_ms(policy)}")
     overrides.extend(catalog_override(os.environ.get("CODEX_CA_MODEL_CATALOG"), model, prefix))
     window = validate_model_limits(provider.model_limits).get("context_window")
     if window is None:
