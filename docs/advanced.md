@@ -81,21 +81,3 @@ Codex is given the model's context window (`model_context_window`) so auto-compa
 Optional parts are, for example, cache hints, reasoning settings, detailed tool schemas and beta features. Pictures and grouped tools such as MCP servers are left out only as a last resort, and a note in the conversation tells the model that a picture is missing. An output limit above the provider's maximum, or above the room left beside the conversation, is lowered to fit.
 
 This cannot help when a key is refused, an allowance is used up, a model is overloaded, or a model is too weak for Codex. Those errors are reported with what to do about them. In **Direct** mode, adaptation needs [automatic retry](retries.md) to be on, which is the default.
-
-## For contributors
-
-```bash
-python -m pip install -e ".[test]"
-python -m pytest
-```
-
-To build this documentation locally:
-
-```bash
-python -m pip install -r docs/requirements.txt
-python -m sphinx -W -b html docs docs/_build/html
-```
-
-- Test an unpublished Protoverta build with `-ProtovertaWheel PATH` / `--protoverta-wheel PATH`.
-- To try the installer without changing your system, pass `-NoPathChanges` / `--no-path-changes`; also redirect `APPDATA` and `LOCALAPPDATA` (or `HOME`) to a temporary folder.
-- Details of the Windows installer: [Windows installation](windows-installation.md). Client version policies: [Harness compatibility](harness-compatibility.md).

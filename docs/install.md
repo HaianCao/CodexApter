@@ -99,7 +99,7 @@ curl -fsSL https://raw.githubusercontent.com/HaianCao/CodexApter/main/scripts/in
 
 | What | Windows | Linux / macOS |
 |---|---|---|
-| Program | `%LOCALAPPDATA%\codexapter` | `~/.local/share/codex-ca` and `~/.local/bin/codex-ca` |
+| Program | `%LOCALAPPDATA%\Programs\codex-ca` | `~/.local/share/codex-ca` and `~/.local/bin/codex-ca` |
 | Settings (`config.toml`) | `%APPDATA%\codexapter` | `~/.config/codexapter` |
 | API keys (`.env`) | next to `config.toml` | next to `config.toml` |
 | Model cache, `retry.log` | `%LOCALAPPDATA%\codexapter` | `~/.cache/codexapter` |
