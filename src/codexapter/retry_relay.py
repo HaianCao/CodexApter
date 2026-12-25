@@ -37,9 +37,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Self
 from urllib.parse import urlsplit
 
-from protoverta.adaptation import RequestAdapter
+from protoverta.adaptation import AdaptedRequest, RequestAdapter
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail
-from protoverta.retry import RetryState, retry_after, useful_to_client
+from protoverta.retry import RetryRun, RetryState, read_until_output, useful_to_client
 
 from .retry_log import RetryLog
 
@@ -59,11 +59,6 @@ _HOP_BY_HOP = {
     "transfer-encoding",
     "upgrade",
 }
-_PENDING_EVENTS = {
-    "messages": frozenset({"message_start", "ping"}),
-    "responses": frozenset({"response.created", "response.in_progress", "response.queued"}),
-}
-_FAILED_EVENTS = {"messages": frozenset({"error"}), "responses": frozenset({"error", "response.failed"})}
 # Anthropic error types and the HTTP status the API uses for each, so a failed
 # Messages stream can be answered as the error the API would have sent.
 _MESSAGES_ERROR_STATUS = {
@@ -82,8 +77,8 @@ UPSTREAM_TIMEOUT_SECONDS = 600
 FIRST_ANSWER_SECONDS = 240
 _STREAMING = re.compile(rb'"stream"\s*:\s*true')
 _CHUNK = 65536
-
-
+#: A stream that still has no output after this much is passed on as it is.
+_LONGEST_START = 8 * 1024 * 1024
 _PROMPT_TOO_LONG = re.compile(
     r"context_length_exceeded|context (length|window)|maximum context|too many (input )?tokens|(prompt|input) is too long"
 )
@@ -123,51 +118,6 @@ class _ClientGone(Exception):
     """The CLI closed the connection (the user cancelled the turn)."""
 
 
-def _event(block: bytes) -> tuple[str | None, str]:
-    name = None
-    data: list[str] = []
-    for raw in block.splitlines():
-        line = raw.decode("utf-8", "replace")
-        if line.startswith("event:"):
-            name = line[6:].strip()
-        elif line.startswith("data:"):
-            data.append(line[5:].strip())
-    payload = "\n".join(data)
-    if name is None:
-        try:
-            decoded = json.loads(payload)
-        except ValueError:
-            decoded = None
-        name = decoded.get("type") if isinstance(decoded, dict) else None
-    return name, payload
-
-
-def _read_until_output(response: Any, protocol: str) -> tuple[bytes, str, str]:
-    """Buffer a stream until it produces output, fails or ends.
-
-    Returns the buffered bytes, ``ok``/``failed``/``ended`` and the failing
-    event's data.
-    """
-    buffered = bytearray()
-    block = bytearray()
-    while True:
-        line = response.readline()
-        if not line:
-            return bytes(buffered), "ended", ""
-        buffered += line
-        if line.strip():
-            block += line
-            continue
-        if not block:
-            continue
-        kind, data = _event(bytes(block))
-        if kind in _FAILED_EVENTS[protocol]:
-            return bytes(buffered), "failed", data
-        if kind not in _PENDING_EVENTS[protocol]:
-            return bytes(buffered), "ok", ""
-        block.clear()
-
-
 def _allow_pauses(response: Any) -> None:
     """Give a stream that has started the full time between two pieces."""
     with contextlib.suppress(AttributeError, OSError):
@@ -178,7 +128,7 @@ class RetryRelay(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, upstream: str, policy: RetryPolicy, protocol: str, log: RetryLog | None = None) -> None:
-        if protocol not in _PENDING_EVENTS:
+        if protocol not in ("messages", "responses"):
             raise ValueError("relay protocol must be messages or responses")
         parts = urlsplit(upstream)
         self.origin = f"{parts.scheme}://{parts.netloc}"
@@ -250,143 +200,117 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _relay(self) -> None:
         self.close_connection = True
-        server = self.server
-        policy = server.policy
+        path = urlsplit(self.path).path
+        where = f"{self.command} {path}"
         body = self._body()
-        headers = {name: value for name, value in self.headers.items() if name.lower() not in _HOP_BY_HOP}
-        url = server.origin + self.path
-        generation = self.command == "POST" and urlsplit(self.path).path.endswith(f"/{server.protocol}")
-        adapted = server.adapter.start(body) if generation else None
-        attempt = 0
-        waited = 0.0
-        patient = not (generation and _STREAMING.search(body))
-        where = f"{self.command} {urlsplit(self.path).path}"
-
-        def retry(
-            error_class: Any, status: int | None, upstream_headers: Any, reason: str, *, silent: bool = False
-        ) -> bool:
-            nonlocal attempt, waited, patient
-            if silent and patient:
-                return False  # It had the full time; asking again would only hang longer.
-            if attempt >= policy.max_retries or not policy.retryable(error_class, status, upstream_headers):
-                return False
-            if not server.state.may_retry(policy.give_up_window_seconds):
-                return False
-            delay = policy.delay(retry_after(upstream_headers) if upstream_headers is not None else None)
-            if silent:
-                delay = 0.0  # The CLI has waited long enough already.
-            if waited + delay > policy.max_total_seconds:
-                return False
-            attempt += 1
-            patient = True
-            server.log(f"{where}: {reason}; retry {attempt}/{policy.max_retries} in {delay:.0f}s")
-            self._wait(delay)
-            waited += delay
-            return True
-
-        def give_up(reason: str) -> None:
-            if not server.state.may_retry(policy.give_up_window_seconds):
-                server.log(f"{where}: {reason}; passed through (retries ran out moments ago)")
-                return
-            server.log(
-                f"{where}: gave up after {attempt} retries: {reason}" if attempt else f"{where}: not retried: {reason}"
-            )
-            if attempt:
-                server.state.give_up()
-
-        def adapt(status: int | None, error: object) -> bool:
-            return adapted is not None and adapted.refused(status, error)
-
-        def succeeded() -> None:
-            if adapted is not None:
-                adapted.accepted()
-            server.state.succeeded()
-            if attempt:
-                server.log(f"{where}: succeeded after {attempt} retries")
-
+        log = self.server.log
+        run = RetryRun(self.server.policy, self.server.state, lambda message: log(f"{where}: {message}"), self._wait)
+        generation = self.command == "POST" and path.endswith(f"/{self.server.protocol}")
+        adapted = self.server.adapter.start(body) if generation else None
+        early = generation and _STREAMING.search(body) is not None
         try:
-            while True:
-                request = urllib.request.Request(
-                    url, data=body if self.command != "GET" else None, headers=headers, method=self.command
-                )
-                if adapted is not None:
-                    adapted.apply_to(request)
-                try:
-                    limit = UPSTREAM_TIMEOUT_SECONDS if patient else FIRST_ANSWER_SECONDS
-                    response = server.opener.open(request, timeout=limit)
-                except urllib.error.HTTPError as error:
-                    payload = error.read()
-                    if 300 <= error.code < 400:
-                        reason = f"redirect refused (HTTP {error.code})"
-                        give_up(reason)
-                        self._send_error(
-                            f"The provider redirected this request (HTTP {error.code}). "
-                            "The API key was not forwarded; check the base URL."
-                        )
-                        return
-                    if adapt(error.code, payload):
-                        continue
-                    error_class = classify(error.code, payload)
-                    reason = describe(error_class, error.code, payload)
-                    if retry(error_class, error.code, error.headers, reason):
-                        continue
-                    give_up(reason)
-                    compactable = _compactable_error(server.protocol, error.code, payload)
-                    if compactable is not None:
-                        self._send(400, {"Content-Type": "application/json"}, compactable, final=True)
-                        return
-                    self._send(error.code, error.headers, payload, final=True)
-                    return
-                except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-                    silent = isinstance(getattr(error, "reason", error), TimeoutError)
-                    reason = f"network ({f'no answer for {limit}s' if silent else type(error).__name__})"
-                    if retry("network", None, None, reason, silent=silent):
-                        continue
-                    give_up(reason)
-                    self._send_error(f"Provider unreachable after {attempt} retries: {error}")
-                    return
-                with response:
-                    if "text/event-stream" not in response.headers.get("Content-Type", ""):
-                        succeeded()
-                        self._send(response.status, response.headers, response.read())
-                        return
-                    silent = False
-                    try:
-                        prefix, verdict, data = _read_until_output(response, server.protocol)
-                    except (OSError, http.client.HTTPException) as error:
-                        silent = isinstance(error, TimeoutError)
-                        prefix, verdict, data = b"", "ended", str(error)
-                    if verdict == "ok":
-                        _allow_pauses(response)
-                        succeeded()
-                        self._stream(response, prefix)
-                        return
-                    if verdict == "failed" and adapt(None, data):
-                        continue
-                    error_class = (
-                        classify(None, data, stream_before_output=True) if verdict == "failed" else "stream_interrupted"
-                    )
-                    reason = (
-                        describe(error_class, None, data)
-                        if verdict == "failed"
-                        else "stream_interrupted "
-                        + (f"(no answer for {limit}s)" if silent else "(stream ended before output)")
-                    )
-                    if retry(error_class, None, None, reason, silent=silent):
-                        continue
-                    give_up(reason)
-                    if silent:
-                        self._send_error(f"The provider accepted the request but sent no answer for {limit}s")
-                        return
-                    self._final_stream_failure(prefix, verdict, data)
-                    return
+            while self._attempt(run, body, adapted, FIRST_ANSWER_SECONDS if early else UPSTREAM_TIMEOUT_SECONDS):
+                early = early and not run.retries
         except _ClientGone:
-            server.log(f"{where}: the CLI cancelled the request; retries stopped")
+            run.note("the CLI cancelled the request; retries stopped")
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
-    def _final_stream_failure(self, prefix: bytes, verdict: str, data: str) -> None:
-        compactable = _compactable_error(self.server.protocol, None, data) if verdict == "failed" else None
+    def _attempt(self, run: RetryRun, body: bytes, adapted: AdaptedRequest | None, limit: float) -> bool:
+        """Send the request once and answer the CLI; True to send it again instead."""
+        server = self.server
+        request = urllib.request.Request(
+            server.origin + self.path,
+            data=body if self.command != "GET" else None,
+            headers={name: value for name, value in self.headers.items() if name.lower() not in _HOP_BY_HOP},
+            method=self.command,
+        )
+        if adapted is not None:
+            adapted.apply_to(request)
+        # A provider that had the full time and stayed silent is not asked again.
+        may_ask_again = limit < UPSTREAM_TIMEOUT_SECONDS
+        try:
+            response = server.opener.open(request, timeout=limit)
+        except urllib.error.HTTPError as error:
+            return self._refused(run, adapted, error)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
+            silent = isinstance(getattr(error, "reason", error), TimeoutError)
+            reason = f"network ({f'no answer for {limit}s' if silent else type(error).__name__})"
+            if (may_ask_again or not silent) and run.again("network", reason, at_once=silent):
+                return True
+            run.give_up(reason)
+            self._send_error(f"Provider unreachable after {run.retries} retries: {error}")
+            return False
+        with response:
+            if "text/event-stream" not in response.headers.get("Content-Type", ""):
+                self._accepted(run, adapted)
+                self._send(response.status, response.headers, response.read())
+                return False
+            silent = False
+            data: str | None
+            try:
+                prefix, verdict, data = read_until_output(
+                    lambda: response.read1(_CHUNK), server.protocol, _LONGEST_START
+                )
+            except (OSError, http.client.HTTPException) as error:
+                silent = isinstance(error, TimeoutError)
+                prefix, verdict, data = b"", "ended", None
+            if verdict == "ok":
+                _allow_pauses(response)
+                self._accepted(run, adapted)
+                self._stream(response, prefix)
+                return False
+            if data is not None and adapted is not None and adapted.refused(None, data):
+                return True
+            if data is not None:
+                error_class = classify(None, data, stream_before_output=True)
+                reason = describe(error_class, None, data)
+            else:
+                error_class = "stream_interrupted"
+                detail = f"no answer for {limit}s" if silent else "stream ended before output"
+                reason = f"stream_interrupted ({detail})"
+            if (may_ask_again or not silent) and run.again(error_class, reason, at_once=silent):
+                return True
+            run.give_up(reason)
+            if silent:
+                self._send_error(f"The provider accepted the request but sent no answer for {limit}s")
+            else:
+                self._final_stream_failure(prefix, data)
+            return False
+
+    def _refused(self, run: RetryRun, adapted: AdaptedRequest | None, error: urllib.error.HTTPError) -> bool:
+        """Handle an HTTP error status; True to send the request again."""
+        payload = error.read()
+        if 300 <= error.code < 400:
+            run.give_up(f"redirect refused (HTTP {error.code})")
+            self._send_error(
+                f"The provider redirected this request (HTTP {error.code}). "
+                "The API key was not forwarded; check the base URL."
+            )
+            return False
+        if adapted is not None and adapted.refused(error.code, payload):
+            return True
+        error_class = classify(error.code, payload)
+        reason = describe(error_class, error.code, payload)
+        if run.again(error_class, reason, status=error.code, headers=error.headers):
+            return True
+        run.give_up(reason)
+        compactable = _compactable_error(self.server.protocol, error.code, payload)
+        if compactable is not None:
+            self._send(400, {"Content-Type": "application/json"}, compactable, final=True)
+        else:
+            self._send(error.code, error.headers, payload, final=True)
+        return False
+
+    @staticmethod
+    def _accepted(run: RetryRun, adapted: AdaptedRequest | None) -> None:
+        if adapted is not None:
+            adapted.accepted()
+        run.succeeded()
+
+    def _final_stream_failure(self, prefix: bytes, data: str | None) -> None:
+        """Answer a stream without output; ``data`` is the provider's error event, if it sent one."""
+        compactable = _compactable_error(self.server.protocol, None, data) if data is not None else None
         if compactable is not None:
             self._send(400, {"Content-Type": "application/json"}, compactable, final=True)
             return
@@ -396,12 +320,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
         # A Messages client expects an HTTP error for a failure before output.
         try:
-            detail = json.loads(data).get("error") if verdict == "failed" else None
+            detail = json.loads(data).get("error") if data is not None else None
         except (ValueError, AttributeError):
             detail = None
         if not isinstance(detail, dict):
             detail = {"type": "api_error", "message": "Provider stream ended before any content"}
-        status = _MESSAGES_ERROR_STATUS.get(str(detail.get("type")), 500 if verdict == "failed" else 502)
+        status = _MESSAGES_ERROR_STATUS.get(str(detail.get("type")), 500 if data is not None else 502)
         self._send(
             status,
             {"Content-Type": "application/json"},
