@@ -58,7 +58,7 @@ This removes CodexApter and its `PATH` entries, not the official Codex CLI. Your
 ## Use
 
 1. Open a **new** terminal and run `codex-ca`. The setup page opens in your browser.
-2. Paste your provider's base URL and API key, and select **Save provider**. Addresses of the tested providers (OpenRouter, NVIDIA NIM, TokenHarbor, AgentRouter): [Tested providers](https://haiancao.github.io/CodexApter/setup-page.html#tested-providers).
+2. Paste your provider's base URL and API key, and select **Save provider**. Addresses of common providers (OpenRouter, NVIDIA NIM, TokenHarbor, AgentRouter, FPT AI Factory): [Provider addresses](https://haiancao.github.io/CodexApter/setup-page.html#provider-addresses).
 3. Pick a model and select **Run Codex**.
 
 <p align="center"><img src="docs/images/setup-page.png" width="640" alt="CodexApter setup page"></p>
@@ -78,7 +78,7 @@ codex-ca models list -p PROVIDER
 
 | | |
 |---|---|
-| [Setup page](https://haiancao.github.io/CodexApter/setup-page.html) | Every field, the tested providers, model and effort |
+| [Setup page](https://haiancao.github.io/CodexApter/setup-page.html) | Every field, provider addresses, model and effort |
 | [Optional settings](https://haiancao.github.io/CodexApter/settings.html) | Everything under **More settings** |
 | [Commands](https://haiancao.github.io/CodexApter/commands.html) | All `codex-ca` commands and `doctor` checks |
 | [How it connects](https://haiancao.github.io/CodexApter/connections.html) | Gateway vs direct, what is translated, model limits |

@@ -43,7 +43,7 @@ codex-ca
 
 Your browser opens the setup page. In **1. Provider**:
 
-1. Paste your provider's **Base URL** and **API key**. The addresses of the tested providers are listed under [Tested providers](setup-page.md#tested-providers).
+1. Paste your provider's **Base URL** and **API key**. The addresses of common providers are listed under [Provider addresses](setup-page.md#provider-addresses).
 2. Select **Save provider**. Setup finds the API your provider offers and checks the key for free; nothing is generated.
 
 ```{image} images/setup-page.png

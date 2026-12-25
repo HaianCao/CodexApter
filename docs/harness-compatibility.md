@@ -1,3 +1,7 @@
+---
+orphan: true
+---
+
 # Harness compatibility profiles
 
 Translated Chat/Messages routes use a version-scoped policy in

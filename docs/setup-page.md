@@ -27,24 +27,24 @@ Select **Save provider**. Setup then:
 
 - derives the provider's name and ID from the address (a second provider on the same address gets its own name, such as *OpenRouter 2*);
 - checks the key with a free request (nothing is generated), and tells you if the key is rejected or the address has no such API;
-- picks the authentication (`Authorization: Bearer` or `x-api-key`) and the [connection mode](connections.md) automatically.
+- picks the authentication (`Authorization: Bearer` or `x-api-key`) and the [connection](connections.md) automatically.
 
 The few other choices are under **More settings**; see [Optional settings](settings.md). Most people never need to open it.
 
-### Tested providers
+### Provider addresses
 
-You only need the address and your key. These are the settings each provider was tested with:
+CodexApter was tested with these providers. Any other provider with a compatible API works too.
 
-| Provider | Base URL | API type | Connection |
-|---|---|---|---|
-| OpenRouter | `https://openrouter.ai/api/v1` | Responses | Local gateway |
-| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | Chat Completions | Local gateway |
-| TokenHarbor | `https://tokenharbor.ai/v1` | Chat Completions | Local gateway |
-| AgentRouter | `https://agentrouter.org/v1` | Responses | Direct (official client only) |
-| ChatflowsAI | `https://ai.chatflowsai.com/v1` | Responses | Direct (no capacity when last checked) |
-| OmniAI | `https://sub.omniai.cc/v1` | Responses | Direct (no capacity when last checked) |
+| Provider | Base URL |
+|---|---|
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` |
+| TokenHarbor | `https://tokenharbor.ai/v1` |
+| AgentRouter | `https://agentrouter.org/v1` |
+| FPT AI Factory | `https://token-api.fpt.ai/v1` |
 
-AgentRouter accepts only its official CLIs, so it always runs **Direct** and its model list cannot be read: type the model ID yourself. Which models work depends on your key's group (`gpt-6.3-astra` for `core1`). TokenHarbor's free models need your consent to data sharing on its website first. Any other provider with a compatible API works too.
+- **AgentRouter** does not show its model list, so type the model ID yourself. Which models work depends on your key's group (`gpt-6.
+- **TokenHarbor**: agree to data sharing on its website before you use the free models.
 
 ## 2. Model
 

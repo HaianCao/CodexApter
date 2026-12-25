@@ -1,3 +1,7 @@
+---
+orphan: true
+---
+
 # Windows installation transactions
 
 The installer prepares a fresh environment under the dedicated adapter root:
