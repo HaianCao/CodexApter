@@ -10,6 +10,8 @@ All notable changes to CodexApter are listed here. The format follows
 - **Automatic API type.** Setup finds which API a provider offers, completes the address and picks the connection. Nothing is generated.
 - **Automatic adaptation.** When a provider refuses optional parts of a request, the request is sent again without them, and only what the provider really refuses stays out. This works for any provider and model, in gateway and Direct mode.
 - After a session, the terminal says what the provider does not support, why requests failed and what to do.
+- Codex is now told about the session's model. The "Model metadata not found" warning is gone, subagents start on native Responses routes (Codex refused them for any model that is not OpenAI's), and `CODEX_CA_ENABLE_SUBAGENTS=1` no longer needs a hand-written catalog.
+- Documentation site (GitHub Pages) with quick start, installation, setup page guide, optional settings, commands, connections, retries, configuration file, troubleshooting and security. The README is now a short overview that links to it.
 
 ### Changed
 - **New setup page.** It asks for a base URL and an API key; **More settings** holds four optional fields instead of about thirty. The page looks the same in both launchers and works on narrow screens.
@@ -39,10 +41,6 @@ All notable changes to CodexApter are listed here. The format follows
 - Providers whose ID is `openai`, `ollama` or `lmstudio` (setup derives `openai` from api.openai.com) made Codex refuse to start; Codex now sees `openai-ca` and so on.
 - `-m ALIAS` works for an alias of a provider that is not the default.
 - Setup keeps the provider you just saved selected, and **Cancel** after **Add** keeps the previous selection.
-
-### Added
-- Codex is now told about the session's model. The "Model metadata not found" warning is gone, subagents start on native Responses routes (Codex refused them for any model that is not OpenAI's), and `CODEX_CA_ENABLE_SUBAGENTS=1` no longer needs a hand-written catalog.
-- Documentation site (GitHub Pages) with quick start, installation, setup page guide, optional settings, commands, connections, retries, configuration file, troubleshooting and security. The README is now a short overview that links to it.
 
 ## [0.3.1] - 2026-11-11
 

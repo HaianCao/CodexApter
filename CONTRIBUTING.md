@@ -6,13 +6,13 @@ either directly or through the optional
 
 ## Development setup
 
-Windows, Python 3.11 or newer.
+Windows, Linux or macOS, with Python 3.11 or newer.
 
 ```powershell
 python -m pip install -e ".[test]"
 python -m pytest
 python -m ruff check src tests scripts
-python -m ruff format --check .
+python -m ruff format --check src tests scripts
 ```
 
 Gateway tests need the pinned Protoverta release:
@@ -24,7 +24,7 @@ Gateway tests need the pinned Protoverta release:
   real configuration; redirect `APPDATA` and `LOCALAPPDATA` for installer
   checks.
 - Never commit API keys or `.env` files.
-- Six modules are shared verbatim with the other launcher (CodexApter and
+- Thirteen modules are shared verbatim with the other launcher (CodexApter and
   ClaudApter). Change both copies together; Protoverta's
   `scripts/check_launcher_sync.py` checks them.
 - Protocol conversion belongs in Protoverta, not in the launcher.

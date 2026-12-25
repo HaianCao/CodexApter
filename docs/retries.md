@@ -8,6 +8,7 @@ When a provider fails with a temporary error, CodexApter waits and sends the sam
 
 - Output that already reached Codex is never sent again.
 - Defaults: up to **10 retries**, about **60 s** apart (± 20 %, at least the provider's `Retry-After`), **30 minutes** at most.
+- If a provider takes a request and sends nothing at all, the request is sent once more: after two minutes in gateway mode, four in Direct mode.
 - Press **Esc** in Codex to cancel; the wait stops too.
 - Every decision, with the provider's error message, is written to `retry.log` in the cache folder (`%LOCALAPPDATA%\codexapter` or `~/.cache/codexapter`), kept under about 1 MB.
 

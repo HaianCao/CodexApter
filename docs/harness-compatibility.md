@@ -19,7 +19,7 @@ remain user-controlled; the wrapper policy is not an enforcement boundary.
 
 New providers created in setup use `agent_models = { policy = "selected" }`.
 Existing configs without the field and programmatic Providers keep `inherit`.
-The Advanced editor shows the saved policy before Run and offers:
+Set it in the [configuration file](config-file.md#advanced-provider-settings):
 
 - `inherit`: preserve the harness's existing agent model/effort settings.
 - `selected`: default agent model to the model chosen at launch; agent effort

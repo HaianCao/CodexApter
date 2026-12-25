@@ -74,7 +74,7 @@ both wrapper PATH layouts.
 The ecosystem's `scripts/smoke_windows_install.py` separately exercises the full
 local installers, update and uninstall with a matching local gateway wheel,
 `-NoPathChanges`, temporary profiles and skipped native CLI installation.
-For unpublished previews, pass the matching `-ProtovertaWheel` on each local
+For unreleased builds, pass the matching `-ProtovertaWheel` on each local
 installer run. Without that argument, gateway preservation resolves the pinned
 release URL; an unavailable release fails preparation and preserves the old
 generation rather than silently dropping gateway support.
@@ -84,5 +84,4 @@ provider-data migration, Python/official CLI installation, concurrent uninstall,
 filesystem hardware failures or power loss. Close other installers/uninstallers
 before maintenance. No live process or full-machine rollback is promised. The
 file replacement must be supported by the installation filesystem; failures are
-reported without deleting the active pointer. Release artifacts still need
-separate verification before publishing a preview that references them.
+reported without deleting the active pointer.
