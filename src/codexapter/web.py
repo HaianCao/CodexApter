@@ -415,7 +415,11 @@ def serve(config: Config) -> int:
                 if not provider:
                     self._json({"error": "Unknown provider"}, HTTPStatus.NOT_FOUND)
                     return
-                models, stale = cached_models(provider, config=config)
+                try:
+                    models, stale = cached_models(provider, config=config)
+                except AdapterError as exc:  # For example a broken key reference in config.toml.
+                    self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
                 from .catalog import cached_limits, cached_model_names
 
                 self._json(

@@ -5,6 +5,7 @@ import queue
 import re
 import threading
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
@@ -71,3 +72,18 @@ def test_settings_of_one_api_do_not_block_another(save):
     assert not saved.messages_system_models and saved.public_reasoning and saved.client_tool_search == "function"
     saved = save(protocol="responses")
     assert not saved.public_reasoning and saved.client_tool_search == "reject"
+
+
+def test_a_broken_key_reference_gets_an_answer(tmp_path):
+    provider = Provider("demo", "Demo", "https://one.test/v1", auth_secret_ref="missing")
+    config = Config(providers={"demo": provider}, path=tmp_path / "config.toml")
+    opened = queue.Queue()
+    with patch("codexapter.web.webbrowser.open", side_effect=opened.put):
+        threading.Thread(target=serve, args=(config,), daemon=True).start()
+        url = opened.get(timeout=5)
+    token = url.split("token=")[1]
+    request = Request(url.split("?")[0] + "api/models?provider=demo", headers={_APP["header"]: token})
+    with pytest.raises(HTTPError) as refused:
+        urlopen(request, timeout=5)
+    assert refused.value.code == 400
+    assert "invalid secret reference" in refused.value.read().decode()
