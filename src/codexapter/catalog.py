@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .config import Config, Provider, cache_path, migrate_legacy_cache
-from .connection_probe import UNREACHABLE, UNREADABLE_MODEL_LIST, friendly_http_error
+from .connection_probe import UNREACHABLE, UNREADABLE_MODEL_LIST, USER_AGENT, friendly_http_error
 from .credentials import resolve_token
 from .errors import DiscoveryError
 from .http_deadline import Deadline, DeadlineHTTPHandler, DeadlineHTTPSHandler, attach_deadline
@@ -282,7 +282,7 @@ def fetch_models(
         raise DiscoveryError(f"Provider '{provider.id}' does not expose model discovery.")
     if provider.discovery.response_format != "openai_models_list":
         raise DiscoveryError(f"Unsupported model discovery format '{provider.discovery.response_format}'.")
-    headers = {"Accept": "application/json", "User-Agent": "CodexApter/0.1 (codex-ca)"}
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if provider.protocol == "messages":
         # Match the Messages contract already used by the gateway and ClaudApter.
         headers["anthropic-version"] = _MESSAGES_API_VERSION

@@ -4,7 +4,8 @@ Shared verbatim by ClaudApter and CodexApter. The checks never generate text,
 so they cost nothing: ``GET <models>`` with the key, and ``POST <endpoint>``
 with an empty JSON body (a provider that has the endpoint answers 400/422,
 one that does not answers 404/405). Redirects are refused so the key never
-reaches another host, and the default Python User-Agent is kept.
+reaches another host. Requests carry the launcher's own name, because some
+providers' firewalls block Python's default User-Agent.
 """
 
 from __future__ import annotations
@@ -14,7 +15,10 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
+from . import __version__
+
 TIMEOUT_SECONDS = 10
+USER_AGENT = f"{__package__}/{__version__}"
 _ANTHROPIC_VERSION = "2023-06-01"
 # Providers that serve official CLIs only answer other clients with this.
 _OFFICIAL_CLIENT_ONLY = ("unauthorized client",)
@@ -26,9 +30,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _headers(style: str, token: str) -> dict[str, str]:
-    if style == "api_key":
-        return {"x-api-key": token, "anthropic-version": _ANTHROPIC_VERSION}
-    return {"Authorization": f"Bearer {token}", "anthropic-version": _ANTHROPIC_VERSION}
+    auth = {"x-api-key": token} if style == "api_key" else {"Authorization": f"Bearer {token}"}
+    return {**auth, "anthropic-version": _ANTHROPIC_VERSION, "User-Agent": USER_AGENT}
 
 
 def _message(raw: bytes) -> str:
@@ -49,11 +52,43 @@ def _web_page(raw: bytes) -> bool:
     return raw.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html"))
 
 
+def _blocked_by_firewall(status: int | None, raw: bytes) -> bool:
+    """Cloudflare refused this program (error 1010) before the provider saw the key."""
+    return status == 403 and b"error code: 1010" in raw[:200]
+
+
+def _api_switched_off(status: int | None, raw: bytes) -> bool:
+    """The key is fine, but the provider does not offer this API to it."""
+    if status not in (400, 403):
+        return False
+    try:
+        error = json.loads(raw.decode("utf-8", "replace"))["error"]
+        code, kind = str(error.get("code") or ""), str(error.get("type") or "")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return code.endswith("_disabled") or (status == 403 and kind == "permission_error")
+
+
+def _provider_says(raw: bytes) -> str:
+    """The provider's own explanation, unless it might repeat part of a key."""
+    message = "" if _web_page(raw) else " ".join(_message(raw).split())
+    return f' It says: "{message}"' if message and "sk-" not in message else ""
+
+
+_FIREWALL = (
+    "The provider's website firewall blocked this program (Cloudflare error 1010), so the key could not be checked."
+)
+
+
 def friendly_http_error(status: int, raw: bytes = b"") -> str:
     """One actionable sentence for a provider's HTTP error on setup or model refresh."""
     message = _message(raw).lower()
     if status in (401, 403) and any(marker in message for marker in _OFFICIAL_CLIENT_ONLY):
         return "This provider only accepts its official CLIs, so the model list cannot be read here. Enter the model ID yourself."
+    if _blocked_by_firewall(status, raw):
+        return _FIREWALL + " Enter the model ID yourself."
+    if _api_switched_off(status, raw):
+        return f"The provider refused this request (HTTP {status}).{_provider_says(raw)}"
     if status in (401, 403):
         return f"The provider rejected the API key (HTTP {status}). Edit the provider and paste a valid key."
     if status == 402 or any(
@@ -67,7 +102,7 @@ def friendly_http_error(status: int, raw: bytes = b"") -> str:
     if status == 429:
         return "The provider is rate limiting requests (HTTP 429). Try again in a moment."
     if status >= 500:
-        return f"The provider had a server error (HTTP {status}). Try again later."
+        return f"The provider had a server error (HTTP {status}). Try again later.{_provider_says(raw)}"
     return f"The provider answered HTTP {status}."
 
 
@@ -101,7 +136,8 @@ def check_connection(
     """
     open_url = opener or urllib.request.build_opener(_NoRedirect).open
     result = ProbeResult()
-    web_page = False
+    web_page = firewall = False
+    explanation = ""
 
     def request(method: str, url: str, headers: dict[str, str], body: bytes | None = None) -> tuple[int | None, bytes]:
         try:
@@ -127,12 +163,20 @@ def check_connection(
     def attempt(method: str, url: str, extra: dict[str, str], body: bytes | None) -> tuple[str | None, int | None, int]:
         """Bearer first, then x-api-key: (accepted style, last status, rejections)."""
         rejected, status = 0, None
-        nonlocal web_page
+        nonlocal web_page, firewall, explanation
         for style in ("bearer", "api_key"):
             status, raw = request(method, url, {**_headers(style, token), **extra}, body)
             if _web_page(raw):
                 web_page = True
                 return None, 404, rejected
+            if _blocked_by_firewall(status, raw):
+                firewall = True
+                return None, status, 0
+            if method == "POST" and _api_switched_off(status, raw):
+                explanation = _provider_says(raw)
+                return None, 405, 0
+            if status is not None and status >= 500:
+                explanation = _provider_says(raw)
             if status in (401, 403):
                 if official_only(raw):
                     return None, status, 0
@@ -153,6 +197,14 @@ def check_connection(
             "Could not reach the provider to check the key. Check the base URL and your network; the settings were saved."
         )
         return result
+    if firewall:
+        result.notes.append(_FIREWALL + " The settings were saved.")
+        return result
+    if status >= 500:
+        result.notes.append(
+            f"The provider is not working right now (HTTP {status}), so the key could not be checked. The settings were saved.{explanation}"
+        )
+        return result
     if rejected == 2:
         result.key_rejected = True
         result.notes.append(
@@ -164,6 +216,8 @@ def check_connection(
         result.notes.append(
             f"This address answered with a web page, not the {protocol_label} API. Check the base URL; it usually ends with /v1."
             if web_page
+            else f"This provider does not offer the {protocol_label} API to your key. Choose another provider API.{explanation}"
+            if explanation
             else f"This provider has no {protocol_label} endpoint at this address. Check the base URL or choose another protocol."
         )
     elif style is not None:

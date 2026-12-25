@@ -6,6 +6,7 @@ from urllib.request import Request
 
 from .catalog import _open, fetch_models
 from .config import Config, Provider
+from .connection_probe import USER_AGENT
 from .credentials import resolve_token
 from .errors import AdapterError
 
@@ -22,7 +23,7 @@ def probe_responses(config: Config, provider: Provider, model: str, *, timeout: 
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "CodexApter/0.1 (codex-ca)",
+        "User-Agent": USER_AGENT,
     }
     if token:
         headers["x-api-key" if provider.auth_mode == "api_key" else "Authorization"] = (

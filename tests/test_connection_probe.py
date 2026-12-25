@@ -8,7 +8,7 @@ from email.message import Message
 import pytest
 
 from codexapter.config import Config
-from codexapter.connection_probe import check_connection
+from codexapter.connection_probe import USER_AGENT, check_connection, friendly_http_error
 from codexapter.errors import ConfigError as ClaudapterError
 from codexapter.web import detect_connection, probe_urls
 
@@ -206,3 +206,55 @@ def test_a_website_at_the_address_is_not_taken_for_the_api():
     )
     assert result.auth_mode is None and result.endpoint_available is False and result.models_available is False
     assert "web page" in result.notes[0] and "/v1" in result.notes[0]
+
+
+def _check(opener):
+    return check_connection(
+        "https://p.test/v1/models", "https://p.test/v1/responses", "k", protocol_label="Responses", opener=opener
+    )
+
+
+def test_checks_carry_the_launchers_own_name():
+    # Cloudflare blocks Python's default name at several providers.
+    seen = set()
+    answer, _ = provider(OK, INVALID_BODY)
+
+    def opener(request, timeout):
+        seen.add(request.get_header("User-agent"))
+        return answer(request, timeout)
+
+    _check(opener)
+    assert seen == {USER_AGENT} and USER_AGENT.startswith("codexapter/")
+
+
+def test_a_website_firewall_is_not_reported_as_a_bad_key():
+    def opener(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 403, "error", Message(), io.BytesIO(b"error code: 1010"))
+
+    result = _check(opener)
+    assert not result.key_rejected and "firewall" in result.notes[-1]
+    assert "firewall" in friendly_http_error(403, b"error code: 1010")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (400, {"error": {"code": "chat_completions_disabled", "message": "use /v1/responses"}}),
+        (403, {"error": {"type": "permission_error", "message": "use /v1/responses"}}),
+    ],
+)
+def test_an_api_the_provider_switched_off_is_named_with_its_reason(answer):
+    opener, _ = provider(OK, answer)
+    result = _check(opener)
+    assert (result.auth_mode, result.key_rejected, result.endpoint_available) == ("bearer", False, False)
+    assert "Choose another provider API" in result.notes[0] and "use /v1/responses" in result.notes[0]
+
+
+def test_a_paused_provider_is_reported_in_its_own_words():
+    paused = (503, {"error": {"code": "service_paused", "message": "paused until next month"}})
+    opener, _ = provider(paused, paused)
+    result = _check(opener)
+    assert not result.key_rejected and "paused until next month" in result.notes[-1]
+    assert "paused until next month" in friendly_http_error(503, json.dumps(paused[1]).encode())
+    echoed = json.dumps({"error": {"message": "bad key sk-abc"}}).encode()
+    assert "sk-abc" not in friendly_http_error(503, echoed)
