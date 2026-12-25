@@ -1,6 +1,6 @@
 # Quick start
 
-Three steps, about two minutes. You need an API key from a provider (for example [OpenRouter](https://openrouter.ai/keys)).
+Three steps, about two minutes. You need an API key from any [provider](providers.md).
 
 ## 1. Install
 
@@ -43,7 +43,7 @@ codex-ca
 
 Your browser opens the setup page. In **1. Provider**:
 
-1. Paste your provider's **Base URL** and **API key**. The addresses of common providers are listed under [Provider addresses](setup-page.md#provider-addresses).
+1. Paste your provider's **Base URL** and **API key**. The base URLs of well-known providers are listed under [Providers](providers.md).
 2. Select **Save provider**. Setup finds the API your provider offers and checks the key for free; nothing is generated.
 
 ```{image} images/setup-page.png

@@ -44,6 +44,16 @@ GitHub
 :::
 ::::
 
+## What is CodexApter?
+
+Codex is a coding agent that works in your terminal. It is built for one API, OpenAI Responses, which most model providers do not offer. CodexApter starts the official Codex and connects it to the provider you choose. If the provider speaks another API, every request and answer is translated on your computer.
+
+```text
+Codex  ──▶  CodexApter on your computer  ──▶  the provider and model you choose
+```
+
+You keep using Codex as before: the same commands, tools and project files.
+
 ## Install
 
 
@@ -90,10 +100,10 @@ Two fields: base URL and API key. Everything else is automatic.
 
 :::{grid-item-card} {octicon}`arrow-switch` Any compatible API
 :class-card: la-card
-:link: connections
+:link: providers
 :link-type: doc
 
-Codex speaks Responses. Providers that speak Chat Completions or Anthropic Messages are translated on your computer.
+Providers that speak Chat Completions or Anthropic Messages are translated on your computer.
 :::
 
 :::{grid-item-card} {octicon}`sync` Automatic retries
@@ -136,6 +146,7 @@ A few optional settings on the page, and many more in the configuration file.
 quickstart
 install
 setup-page
+providers
 ```
 
 ```{toctree}

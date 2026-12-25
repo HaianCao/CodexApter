@@ -31,20 +31,7 @@ Select **Save provider**. Setup then:
 
 The few other choices are under **More settings**; see [Optional settings](settings.md). Most people never need to open it.
 
-### Provider addresses
-
-CodexApter was tested with these providers. Any other provider with a compatible API works too.
-
-| Provider | Base URL |
-|---|---|
-| OpenRouter | `https://openrouter.ai/api/v1` |
-| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` |
-| TokenHarbor | `https://tokenharbor.ai/v1` |
-| AgentRouter | `https://agentrouter.org/v1` |
-| FPT AI Factory | `https://token-api.fpt.ai/v1` |
-
-- **AgentRouter** does not show its model list, so type the model ID yourself. Which models work depends on your key's group (`gpt-6.
-- **TokenHarbor**: agree to data sharing on its website before you use the free models.
+The base URLs of well-known providers are listed under [Providers](providers.md).
 
 ## 2. Model
 
@@ -56,7 +43,7 @@ CodexApter was tested with these providers. Any other provider with a compatible
 | **Run Codex** | Save this choice, close the page and start Codex in the terminal. |
 | **Save without running** | Only save the choice for the next `codex-ca` launch. |
 
-The model's context window is taken from the provider's model list when it reports them (OpenRouter and TokenHarbor do; NVIDIA NIM does not). Set it yourself under **More settings** if needed.
+The model's context window is taken from the provider's model list when the provider reports it. Set it yourself under **More settings** if needed.
 
 ## Other things on the page
 

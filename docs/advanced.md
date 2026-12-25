@@ -26,7 +26,7 @@ On native Responses routes, Codex uses its own agent settings. On translated rou
 $env:CODEX_CA_ENABLE_SUBAGENTS = '1'
 ```
 
-This needs Codex CLI **0.166.0** or newer and the `agent_models` policy [`selected` or `custom`](config-file.md#advanced-provider-settings). With your own [custom model catalog](#custom-model-catalog), every parent/child model needs an entry with `supports_search_tool = false`. A custom child's effort must be in its `supported_reasoning_levels`. At most one child thread is open at a time; gateway mode rejects `resume_agent` for a different child model (use `send_input` or start a new child). This is tested with local fixtures, not with every provider.
+This needs Codex CLI **0.166.0** or newer and the `agent_models` policy [`selected` or `custom`](config-file.md#advanced-provider-settings). With your own [custom model catalog](#custom-model-catalog), every parent/child model needs an entry with `supports_search_tool = false`. A custom child's effort must be in its `supported_reasoning_levels`. At most one child thread is open at a time; gateway mode rejects `resume_agent` for a different child model (use `send_input` or start a new child).
 
 ## Custom model catalog
 
@@ -52,7 +52,7 @@ Direct:   Codex ──Responses──▶ local retry relay (127.0.0.1) ──▶
 | Path | Codex → Protoverta on your computer → provider | Codex → provider (through a small retry relay) |
 | Provider APIs | Responses, Chat Completions or Anthropic Messages (translated) | Responses only |
 | Extras | Retries by error class, stream checks, keep-alives, clear errors, `x-api-key` providers | Retries |
-| Choose when | Almost always | The provider accepts only the official client (for example AgentRouter); chosen automatically |
+| Used for | Most providers | Providers that accept only the official client |
 
 Setup chooses the mode for you. To change it, set `execution_mode = "gateway"` or `"direct"` for the provider in the [configuration file](config-file.md). Your API key stays on your computer in both modes: in gateway mode, Codex only gets a temporary local token.
 
@@ -70,7 +70,7 @@ Unsupported requests fail with a clear error instead of being silently changed. 
 
 ### Model limits
 
-Codex is given the model's context window (`model_context_window`) so auto-compaction matches the real model. It comes from the provider's model list when reported (OpenRouter and TokenHarbor do; NVIDIA NIM does not). A value set under **More settings** always wins.
+Codex is given the model's context window (`model_context_window`) so auto-compaction matches the real model. It comes from the provider's model list when it reports one. A value set under **More settings** always wins.
 
 ### What adaptation leaves out
 
@@ -97,5 +97,5 @@ python -m sphinx -W -b html docs docs/_build/html
 ```
 
 - Test an unpublished Protoverta build with `-ProtovertaWheel PATH` / `--protoverta-wheel PATH`.
-- Installer smoke tests can pass `-NoPathChanges` / `--no-path-changes`; also redirect `APPDATA` and `LOCALAPPDATA` (or `HOME`) in a disposable shell, because the flag alone does not isolate data paths.
+- To try the installer without changing your system, pass `-NoPathChanges` / `--no-path-changes`; also redirect `APPDATA` and `LOCALAPPDATA` (or `HOME`) to a temporary folder.
 - Details of the Windows installer: [Windows installation](windows-installation.md). Client version policies: [Harness compatibility](harness-compatibility.md).

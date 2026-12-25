@@ -53,7 +53,7 @@ When you start `codex-ca` in a terminal, it asks GitHub for the newest release. 
 2. **Not now** continues with the current version and asks again next time.
 3. **Skip this version** stays quiet until a newer one appears.
 
-If an update fails, the current version keeps working. Without a connection the check gives up within two seconds and is not repeated for an hour. Commands used in scripts, such as `codex-ca exec`, never ask. Set `CODEX_CA_NO_UPDATE_CHECK=1` to turn the check off. The first release with this check is the one after 0.3.1; update to it with the command above.
+If an update fails, the current version keeps working. Without a connection the check gives up within two seconds and is not repeated for an hour. Commands used in scripts, such as `codex-ca exec`, never ask. Set `CODEX_CA_NO_UPDATE_CHECK=1` to turn the check off.
 
 ## Installer options
 
@@ -70,7 +70,7 @@ Download `scripts/install.ps1` and pass options to it, for example `.\install.ps
 | `-NonInteractive` | Never prompt; use defaults. |
 | `-SkipCodexInstall` | Do not install the official Codex CLI. |
 | `-NoPathChanges` | Do not edit your user `PATH`. |
-| `-ProtovertaWheel PATH` | Install a local Protoverta wheel instead of the pinned release (testing only). |
+| `-ProtovertaWheel PATH` | Install a local Protoverta wheel instead of the pinned release (for development). |
 | `-SourceBranch NAME` | Install from another branch (default `main`). |
 
 :::
@@ -89,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/HaianCao/CodexApter/main/scripts/in
 | `--non-interactive` | Never prompt; use defaults. |
 | `--skip-cli-install` | Do not install the official Codex CLI. |
 | `--no-path-changes` | Do not add `~/.local/bin` to your shell profile. |
-| `--protoverta-wheel PATH` | Install a local Protoverta wheel instead of the pinned release (testing only). |
+| `--protoverta-wheel PATH` | Install a local Protoverta wheel instead of the pinned release (for development). |
 | `--source-branch NAME` | Install from another branch (default `main`). |
 
 :::

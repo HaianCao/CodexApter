@@ -4,12 +4,12 @@
 |---|---|
 | `codex-ca` is not found after installing | Open a **new** terminal so the updated `PATH` is used. |
 | "The provider rejected this API key" when saving | Paste the key again (without `Bearer `); check that it is active and has credit. |
-| "This provider only accepts its official CLIs" | Expected for AgentRouter: it runs Direct and has no readable model list; type the model ID. |
+| "This provider only accepts its official CLIs" | The provider hides its model list from other programs. Type the model ID; the session itself works. |
 | `401 Unauthorized: unauthorized client detected` when running | The provider accepts only the official Codex, which must reach it **directly** with Responses. Edit the provider and save it again: setup picks Responses and Direct. |
-| `503` with "当前分组 … 无可用渠道" | Your key's group cannot use this model at this provider. Choose a model listed for that group, or create a key in another group. |
-| `403 Please confirm free-model data sharing` | TokenHarbor wants your consent on its website before its free models work. The key is fine. |
+| `503` saying that no channel or group is available | Your key's group cannot use this model at this provider. Choose a model listed for that group, or create a key in another group. |
+| `403` asking you to accept terms or data sharing | Sign in on the provider's website and accept them there. The key is fine. |
 | "The provider is not working right now" when saving | The provider is down or paused. Its own message follows; try again later. |
-| "Unsupported Responses tools type 'web_search'" | The provider accepts only function tools (NVIDIA NIM). Edit the provider and set **API type** to *Automatic* or Chat Completions. |
+| "Unsupported Responses tools type 'web_search'" | The provider accepts only function tools. Edit the provider and set **API type** to *Automatic* or Chat Completions. |
 | "No model list" / the model list is empty | Type the exact model ID from the provider's website. |
 | "No supported API was found at this address", "This provider has no … endpoint" or "answered with a web page" | Check the base URL in the provider's documentation (it usually ends in `/v1`) and set **API type** to *Automatic*. |
 | "This provider does not support: …" after a session | Nothing to do. The provider refused optional parts of the requests, so they were left out ([Automatic adaptation](connections.md#automatic-adaptation)). |
