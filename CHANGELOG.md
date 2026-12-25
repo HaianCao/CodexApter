@@ -19,6 +19,14 @@ All notable changes to CodexApter are listed here. The format follows
 - **Run Codex** now remembers the chosen provider, model and effort. It used to apply to one session unless **Save as default** was selected.
 
 ### Fixed
+- When the conversation and the output limit together no longer fitted the model's context window, every request failed. The limit is now lowered to the room that is left, or Codex compacts the conversation, in Direct mode too.
+- An unknown error that never changes is shown after two retries instead of ten.
+- An interrupted parallel tool call, or a damaged or unsupported picture or PDF, no longer blocks a conversation on translated providers.
+- Answers survive empty or very large stream events, an emoji split in two, and a byte order mark at the start.
+- Model lists are read when the provider leaves out the usual wrapper.
+- A key with a typographic quotation mark or an accented letter is refused with an explanation. It was reported as a network problem.
+- An update whose download was cut off no longer stops `codex-ca`.
+- `config.toml` and `.env` files that are links stay links when setup saves them, and a file another program holds for a moment is still saved.
 - On Windows, a project folder containing its own `codex.exe`, `node.exe` or `powershell.exe` could have that file run when `codex-ca` was started there. The current folder is no longer searched.
 - Uninstalling on Linux or macOS replaced a linked shell profile with a copy, and removed the rest of the profile if the end marker of the added lines was missing.
 - In Direct mode, an answer cut off halfway is asked for again, and a cancelled request no longer prints a Python error over the screen.

@@ -44,6 +44,6 @@ Every provider supports a different part of the API it copies. You do not need t
 2. If that works, the optional parts are tried again one at a time in later requests. Only what this model refuses stays out.
 3. When the session ends, one line in the terminal says what was left out. Every step is in `retry.log`.
 
-Optional parts are, for example, cache hints, reasoning settings, detailed tool schemas and beta features. Pictures and grouped tools such as MCP servers are left out only as a last resort, and a note in the conversation tells the model that a picture is missing. An output limit above the provider's maximum is lowered to it.
+Optional parts are, for example, cache hints, reasoning settings, detailed tool schemas and beta features. Pictures and grouped tools such as MCP servers are left out only as a last resort, and a note in the conversation tells the model that a picture is missing. An output limit above the provider's maximum, or above the room left beside the conversation, is lowered to fit.
 
 This cannot help when a key is refused, an allowance is used up, a model is overloaded, or a model is too weak for Codex. Those errors are reported with what to do about them. In **Direct** mode, adaptation needs [automatic retry](retries.md) to be on, which is the default.
