@@ -40,7 +40,24 @@ from .launcher import launch, preflight
 from .settings_store import SettingsGuard, atomic_bytes
 from .web_http import SetupHTTPServer as ThreadingHTTPServer
 from .web_http import SetupRequestHandler as BaseHTTPRequestHandler
+from .web_http import render_page
 from .web_security import local_request, token_matches
+
+#: How the shared page differs between the two launchers.
+_APP = {
+    "command": "codex-ca",
+    "header": "X-Codex-Apter-Token",
+    "themeKey": "codex-ca-theme",
+    "native": "responses",
+    "efforts": ["low", "medium", "high"],
+    "effortDefault": "medium",
+    "effortKey": "reasoning_effort",
+    "choiceKey": "reasoning",
+    "maxOutput": False,
+    "subagentEffort": True,
+    "subagentsNeedNative": True,
+}
+_HTML = render_page(Path(__file__).with_name("web_template.html"), "CodexApter", "Codex", _APP)
 
 _PROTOCOL_LABELS = {"responses": "Responses", "chat": "Chat Completions", "messages": "Anthropic Messages"}
 
@@ -145,6 +162,27 @@ def detect_connection(config: Config, body: dict, probe=check_connection) -> tup
     return body, notes
 
 
+def _portable_settings(provider: Provider, protocol: str, mode: str) -> Provider:
+    """Drop settings that the provider's new API or connection cannot carry."""
+    changes: dict[str, Any] = {}
+    if mode != "gateway":
+        changes = {
+            "auth_mode": "bearer",
+            "gateway_limits": {},
+            "gateway_runtime": {},
+            "capabilities_file": "",
+            "require_verified_capabilities": False,
+            "upstream_reasoning": "auto",
+        }
+    if mode != "gateway" or protocol != "messages":
+        changes["messages_system_models"] = []
+    if mode != "gateway" or protocol != "chat":
+        changes["public_reasoning"] = False
+    if mode != "gateway" or protocol == "responses":
+        changes["client_tool_search"] = "reject"
+    return replace(provider, **changes)
+
+
 def _has_key(config: Config, provider: Provider) -> bool:
     try:
         return bool(resolve_token(config, provider, required=False))
@@ -203,7 +241,7 @@ def _new_secret_names(config: Config, provider_id: str) -> tuple[str, str]:
     if secret_ref in config.secrets or any(
         ref.env_var and ref.env_var.casefold() == secret_env.casefold() for ref in config.secrets.values()
     ):
-        raise ConfigError("This provider ID conflicts with an existing API-key name. Choose another provider ID.")
+        raise ConfigError("This name conflicts with an existing API key. Choose another name.")
     return secret_ref, secret_env
 
 
@@ -490,6 +528,10 @@ def serve(config: Config) -> int:
                     if protocol not in {"responses", "chat", "messages"}:
                         raise ConfigError("Choose Responses, Chat Completions, or Messages.")
                     execution_mode = str(body.get("execution_mode", current.execution_mode if current else "gateway"))
+                    if "execution_mode" not in body and protocol != "responses":
+                        execution_mode = "gateway"
+                    if current and (current.protocol, current.execution_mode) != (protocol, execution_mode):
+                        current = _portable_settings(current, protocol, execution_mode)
                     if execution_mode not in {"direct", "gateway"} or (
                         protocol != "responses" and execution_mode != "gateway"
                     ):
@@ -607,7 +649,7 @@ def serve(config: Config) -> int:
                         raise ConfigError("Choose a model or enter a model ID.")
                     if reasoning not in {"low", "medium", "high"}:
                         raise ConfigError("Reasoning effort must be low, medium, or high.")
-                    # Run is session-only; only /api/default persists defaults.
+                    # The page saves the choice through /api/default before running it.
                     preflight(config, provider, model, reasoning)
                     run_request = (provider, model, reasoning)
                     self._json({"started": True})
@@ -674,6 +716,3 @@ def serve(config: Config) -> int:
         # CLI. Wait here so setup cannot exit and take the TUI's console with it.
         return launch(config, provider, model, reasoning, [])
     return 0
-
-
-_HTML = Path(__file__).with_name("web_template.html").read_text(encoding="utf-8")

@@ -1,11 +1,15 @@
 """Bounded setup HTTP transport using only the Python standard library."""
 
 import io
+import json
 import math
 import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import __version__
 
 
 class _InputDeadline(io.RawIOBase):
@@ -118,3 +122,12 @@ class SetupHTTPServer(ThreadingHTTPServer):
                 connection.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+
+def render_page(template: Path, name: str, cli: str, app: dict[str, object]) -> str:
+    """The shared setup page for one launcher; the session token is filled in per run."""
+    page = template.read_text(encoding="utf-8")
+    values = {"NAME": name, "CLI": cli, "VERSION": __version__, "APP": json.dumps(app)}
+    for key, value in values.items():
+        page = page.replace(f"__{key}__", value)
+    return page
