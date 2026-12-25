@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 
 from protoverta.adaptation import RequestAdapter
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail
-from protoverta.retry import RetryState, retry_after
+from protoverta.retry import RetryState, retry_after, useful_to_client
 
 from .retry_log import RetryLog
 
@@ -387,8 +387,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _headers(self, headers: Any, final: bool) -> None:
         for name, value in headers.items():
-            if name.lower() not in _HOP_BY_HOP and not (final and name.lower() == "x-should-retry"):
-                self.send_header(name, value)
+            if name.lower() in _HOP_BY_HOP:
+                continue
+            if final and (name.lower() == "x-should-retry" or not useful_to_client(name, value)):
+                continue
+            self.send_header(name, value)
         if final:
             self.send_header("x-should-retry", "false")
 
