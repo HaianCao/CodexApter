@@ -486,10 +486,12 @@ def load(path: Path | None = None, *, allow_legacy_protocols: bool = False) -> C
     if not source.exists():
         return Config(path=source)
     try:
-        with source.open("rb") as handle:
-            raw = tomllib.load(handle)
+        # Editors on Windows may put a byte order mark in front.
+        raw = tomllib.loads(source.read_text(encoding="utf-8-sig"))
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"Invalid TOML in {source}: {exc}") from exc
+    except UnicodeError as exc:
+        raise ConfigError(f"{source} is not UTF-8 text. Save it as UTF-8 in your editor.") from exc
     except OSError as exc:
         raise ConfigError(f"Could not read configuration {source}: {exc}") from exc
     schema_version = raw.get("schema_version", 1)
