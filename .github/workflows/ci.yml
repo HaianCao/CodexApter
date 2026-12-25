@@ -37,7 +37,7 @@ jobs:
           node-version: '22'
       - name: Install Protoverta
         # Not released yet; the release wheel comes back with the next version.
-        run: python -m pip install git+https://github.com/HaianCao/Protoverta@125ca07c87fc7dd8d0ea428fa405e5ce7893df79
+        run: python -m pip install git+https://github.com/HaianCao/Protoverta@44fd45c346355ffd91e4da3dd2269763b54f1a1c
       - name: Install package and test dependencies
         run: python -m pip install -e ".[test]"
       - name: Run Python tests
@@ -131,7 +131,7 @@ jobs:
           node-version: '22'
       - name: Install Protoverta
         # Not released yet; the release wheel comes back with the next version.
-        run: python -m pip install git+https://github.com/HaianCao/Protoverta@125ca07c87fc7dd8d0ea428fa405e5ce7893df79
+        run: python -m pip install git+https://github.com/HaianCao/Protoverta@44fd45c346355ffd91e4da3dd2269763b54f1a1c
       - name: Install package and test dependencies
         run: python -m pip install -e ".[test]"
       - name: Run Python tests
