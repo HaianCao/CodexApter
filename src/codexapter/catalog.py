@@ -317,7 +317,7 @@ def _direct_models(
                 payload = _decode_json(raw)
     except (OSError, ValueError, RecursionError, HTTPException):
         raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}") from None
-    data = payload.get("data") if isinstance(payload, dict) else None
+    data = payload.get("data") if isinstance(payload, dict) else payload
     if not isinstance(data, list):
         raise DiscoveryError("Model discovery response does not contain a 'data' list.")
     models = sorted(
