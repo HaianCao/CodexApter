@@ -39,7 +39,7 @@ from typing import Any, Self
 from urllib.parse import urlsplit
 
 from protoverta.adaptation import AdaptedRequest, RequestAdapter
-from protoverta.error_classes import RetryPolicy, classify, describe, error_detail
+from protoverta.error_classes import RetryPolicy, classify, describe, error_detail, prompt_too_long
 from protoverta.retry import RetryRun, RetryState, read_until_output, useful_to_client
 
 from .retry_log import RetryLog
@@ -80,27 +80,21 @@ _STREAMING = re.compile(rb'"stream"\s*:\s*true')
 _CHUNK = 65536
 #: A stream that still has no output after this much is passed on as it is.
 _LONGEST_START = 8 * 1024 * 1024
-_PROMPT_TOO_LONG = re.compile(
-    r"context_length_exceeded|context (length|window)|maximum context|too many (input )?tokens|(prompt|input) is too long"
-)
 
 
-def _compactable_error(protocol: str, status: int | None, payload: bytes | str) -> bytes | None:
+def _compactable_error(
+    protocol: str, status: int | None, payload: bytes | str, asked_output: int | None = None
+) -> bytes | None:
     """The error in the words that make the CLI compact, or None when it is another failure.
 
     Providers word a full context window in many ways. Claude Code and Codex
     each recognize one, and otherwise repeat the same oversized request.
     """
-    if status not in (None, 400, 413, 422):
+    if not prompt_too_long(status, payload, asked_output):
         return None
-    kind, message = error_detail(payload)
-    text = message.lower()
-    if kind != "context_length_exceeded" and (
-        not _PROMPT_TOO_LONG.search(text) or re.search(r"max_(completion_|output_)?tokens", text)
-    ):
-        return None
+    _, message = error_detail(payload)
     if protocol == "messages":
-        if message.lower().startswith("prompt is too long") or "prompt_too_long" in text:
+        if message.lower().startswith("prompt is too long") or "prompt_too_long" in message:
             return None  # Already in Claude Code's own words.
         error = {"type": "invalid_request_error", "message": f"capability_rejected: prompt_too_long {message}"}
         return json.dumps({"type": "error", "error": error}).encode()
@@ -314,7 +308,8 @@ class _Handler(BaseHTTPRequestHandler):
         if run.again(error_class, reason, status=error.code, headers=error.headers):
             return True
         run.give_up(reason)
-        compactable = _compactable_error(self.server.protocol, error.code, payload)
+        asked = adapted.asked_output if adapted is not None else None
+        compactable = _compactable_error(self.server.protocol, error.code, payload, asked)
         if compactable is not None:
             self._send(400, {"Content-Type": "application/json"}, compactable, final=True)
         else:

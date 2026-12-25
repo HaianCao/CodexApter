@@ -30,7 +30,7 @@ def relay(*replies):
                     return
                 with client:
                     received = b""
-                    while not received.endswith(b"{}"):
+                    while not received.endswith(b"}"):
                         received += client.recv(65536)
                     client.sendall(replies.pop(0))
 
@@ -76,3 +76,12 @@ def test_a_cli_that_hangs_up_leaves_the_terminal_clean(capfd):
         time.sleep(0.5)
     assert capfd.readouterr().err == ""
     assert notes == []
+
+
+def test_a_prompt_that_leaves_no_room_for_the_answer_makes_the_cli_compact(capfd):
+    words = b"maximum context length is 8192 tokens. However, you requested 12000 tokens (8000 in the messages, 4000 in the completion)."
+    refused = b'{"error":{"message":"%s"}}' % words
+    with relay(HEAD % (b"400 Bad", len(refused), refused)) as (running, _):
+        status, answer = ask(running, b'{"max_output_tokens":4000}')
+    assert status == 400
+    assert b"context_length_exceeded" in answer
