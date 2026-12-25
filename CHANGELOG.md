@@ -19,6 +19,12 @@ All notable changes to CodexApter are listed here. The format follows
 - **Run Codex** now remembers the chosen provider, model and effort. It used to apply to one session unless **Save as default** was selected.
 
 ### Fixed
+- On Windows, a project folder containing its own `codex.exe`, `node.exe` or `powershell.exe` could have that file run when `codex-ca` was started there. The current folder is no longer searched.
+- Uninstalling on Linux or macOS replaced a linked shell profile with a copy, and removed the rest of the profile if the end marker of the added lines was missing.
+- In Direct mode, an answer cut off halfway is asked for again, and a cancelled request no longer prints a Python error over the screen.
+- `.env` and `config.toml` files saved by Windows editors with a byte order mark are read; other encodings get a clear message.
+- Setup prints its address, for terminals that cannot open a browser.
+- Saving a key in setup keeps comments and other lines of your `.env` file, and `export NAME=value` lines are read.
 - When a provider took a request and never answered, Codex hung and the turn failed. The request is now sent once more, after two minutes in gateway mode and four in Direct mode.
 - When a free allowance was used up, Codex could wait an hour or more without a word. It now reports the reason.
 - Many models mixed up the results of tools that ran at the same time, for example the contents of two files, without any error. The results are now sent in the order of the calls, in gateway and Direct mode.
