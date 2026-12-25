@@ -17,6 +17,7 @@ import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from typing import Any
 
 from . import __version__
 
@@ -140,24 +141,28 @@ class ProbeResult:
     endpoint_available: bool | None = None
     notes: list[str] = field(default_factory=list)
 
+    def reject_key(self) -> None:
+        self.key_rejected = True
+        self.notes.append(
+            "The provider rejected this API key (both Bearer and x-api-key). Check that the key is correct and active."
+        )
 
-def check_connection(
-    models_url: str, endpoint_url: str, token: str, *, protocol_label: str, opener=None
-) -> ProbeResult:
-    """Find the auth header the provider accepts and whether the endpoint exists.
 
-    The endpoint itself checks the key: some model lists (OpenRouter's) are
-    public and accept any key. ``POST {}`` answers 400/422 for a valid key and
-    401/403 for a rejected one, without generating anything.
-    """
-    open_url = opener or urllib.request.build_opener(_NoRedirect).open
-    result = ProbeResult()
-    web_page = firewall = False
-    explanation = ""
+class _Check:
+    """The requests of one connection check and what their answers showed."""
 
-    def request(method: str, url: str, headers: dict[str, str], body: bytes | None = None) -> tuple[int | None, bytes]:
+    def __init__(self, token: str, open_url: Callable[..., Any]) -> None:
+        self.token = token
+        self.open_url = open_url
+        self.result = ProbeResult()
+        self.web_page = self.firewall = False
+        self.explanation = ""
+
+    def request(
+        self, method: str, url: str, headers: dict[str, str], body: bytes | None = None
+    ) -> tuple[int | None, bytes]:
         try:
-            with open_url(
+            with self.open_url(
                 urllib.request.Request(url, data=body, headers=headers, method=method), timeout=TIMEOUT_SECONDS
             ) as response:
                 return response.status, response.read(4096)
@@ -166,39 +171,40 @@ def check_connection(
         except (urllib.error.URLError, OSError, ValueError):
             return None, b""
 
-    def official_only(raw: bytes) -> bool:
+    def official_only(self, raw: bytes) -> bool:
         if not any(marker in _message(raw).lower() for marker in _OFFICIAL_CLIENT_ONLY):
             return False
-        result.official_client_only = True
-        result.notes.append(
+        self.result.official_client_only = True
+        self.result.notes.append(
             "This provider only accepts its official CLIs, so the model list cannot be read here and the local gateway cannot be used. "
             "The connection was set to Direct; enter the model ID yourself."
         )
         return True
 
-    def attempt(method: str, url: str, extra: dict[str, str], body: bytes | None) -> tuple[str | None, int | None, int]:
+    def attempt(
+        self, method: str, url: str, extra: dict[str, str], body: bytes | None
+    ) -> tuple[str | None, int | None, int]:
         """Bearer first, then x-api-key: (accepted style, last status, rejections)."""
         rejected, status = 0, None
-        nonlocal web_page, firewall, explanation
         for style in ("bearer", "api_key"):
-            status, raw = request(method, url, {**_headers(style, token), **extra}, body)
+            status, raw = self.request(method, url, {**_headers(style, self.token), **extra}, body)
             if _web_page(raw):
-                web_page = True
+                self.web_page = True
                 return None, 404, rejected
             if _blocked_by_firewall(status, raw):
-                firewall = True
+                self.firewall = True
                 return None, status, 0
             if method == "POST" and _api_switched_off(status, raw):
-                explanation = _provider_says(raw)
+                self.explanation = _provider_says(raw)
                 return None, 405, 0
             if _hidden_not_found(status, raw) or (method == "POST" and status is not None and 300 <= status < 400):
                 return None, 404, rejected
             if method == "POST" and _names_no_model(status, raw):
                 status = 400  # What other providers answer to an empty request.
             if status is not None and status >= 500:
-                explanation = _provider_says(raw)
+                self.explanation = _provider_says(raw)
             if status in (401, 403):
-                if official_only(raw):
+                if self.official_only(raw):
                     return None, status, 0
                 rejected += 1
                 continue
@@ -209,7 +215,19 @@ def check_connection(
             )
         return None, status, rejected
 
-    style, status, rejected = attempt("POST", endpoint_url, {"Content-Type": "application/json"}, b"{}")
+
+def check_connection(
+    models_url: str, endpoint_url: str, token: str, *, protocol_label: str, opener=None
+) -> ProbeResult:
+    """Find the auth header the provider accepts and whether the endpoint exists.
+
+    The endpoint itself checks the key: some model lists (OpenRouter's) are
+    public and accept any key. ``POST {}`` answers 400/422 for a valid key and
+    401/403 for a rejected one, without generating anything.
+    """
+    check = _Check(token, opener or urllib.request.build_opener(_NoRedirect).open)
+    result = check.result
+    style, status, rejected = check.attempt("POST", endpoint_url, {"Content-Type": "application/json"}, b"{}")
     if result.official_client_only:
         return result
     if status is None:
@@ -217,27 +235,24 @@ def check_connection(
             "Could not reach the provider to check the key. Check the base URL and your network; the settings were saved."
         )
         return result
-    if firewall:
+    if check.firewall:
         result.notes.append(_FIREWALL + " The settings were saved.")
         return result
     if status >= 500:
         result.notes.append(
-            f"The provider is not working right now (HTTP {status}), so the key could not be checked. The settings were saved.{explanation}"
+            f"The provider is not working right now (HTTP {status}), so the key could not be checked. The settings were saved.{check.explanation}"
         )
         return result
     if rejected == 2:
-        result.key_rejected = True
-        result.notes.append(
-            "The provider rejected this API key (both Bearer and x-api-key). Check that the key is correct and active."
-        )
+        result.reject_key()
         return result
     if status in (404, 405):
         result.endpoint_available = False
         result.notes.append(
             f"This address answered with a web page, not the {protocol_label} API. Check the base URL; it usually ends with /v1."
-            if web_page
-            else f"This provider does not offer the {protocol_label} API to your key. Choose another provider API.{explanation}"
-            if explanation
+            if check.web_page
+            else f"This provider does not offer the {protocol_label} API to your key. Choose another provider API.{check.explanation}"
+            if check.explanation
             else f"This provider has no {protocol_label} endpoint at this address. Check the base URL or choose another protocol."
         )
     elif style is not None:
@@ -245,18 +260,15 @@ def check_connection(
     models_style = result.auth_mode
     if models_style is None:
         # No endpoint to check the key against: the model list decides.
-        models_style, status, rejected = attempt("GET", models_url, {}, None)
+        models_style, status, rejected = check.attempt("GET", models_url, {}, None)
         if result.official_client_only:
             return result
         if rejected == 2:
-            result.key_rejected = True
-            result.notes.append(
-                "The provider rejected this API key (both Bearer and x-api-key). Check that the key is correct and active."
-            )
+            result.reject_key()
             return result
         result.auth_mode = models_style
     else:
-        status, raw = request("GET", models_url, _headers(models_style, token))
+        status, raw = check.request("GET", models_url, _headers(models_style, token))
         if _web_page(raw):
             status = 404
     if status == 200:

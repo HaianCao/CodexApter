@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from codexapter import web
+from codexapter import web, web_http
 from codexapter.config import Config
 from codexapter.web_http import SetupHTTPServer
 from codexapter.web_security import token_matches
@@ -38,7 +38,7 @@ def listener(tmp_path, monkeypatch):
             errors.append("unexpected handler exception")
 
     config = Config(path=tmp_path / "config.toml")
-    with patch.object(web, "ThreadingHTTPServer", Server), patch.object(web.webbrowser, "open", side_effect=urls.put):
+    with patch.object(web, "SetupHTTPServer", Server), patch.object(web.webbrowser, "open", side_effect=urls.put):
         worker = threading.Thread(target=lambda: web.serve(config), daemon=True)
         worker.start()
         parsed = urlsplit(urls.get(timeout=3))
@@ -212,7 +212,7 @@ def test_deep_json_returns_400_without_mutation_and_valid_post_recovers(tmp_path
         # Decoder stack limits vary by OS/Python. Also inject the exception so
         # this boundary contract is exercised even where this payload parses.
         decoder = (
-            patch.object(web.json, "loads", side_effect=RecursionError("private decoder detail"))
+            patch.object(web_http.json, "loads", side_effect=RecursionError("private decoder detail"))
             if force_decoder_error
             else nullcontext()
         )
