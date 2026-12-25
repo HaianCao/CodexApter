@@ -22,7 +22,8 @@ _ADVICE = {
     "server": "The problem is on the provider's side: try again later, or choose another model.",
     "network": "Check your internet connection and the provider's base URL.",
     "stream_interrupted": "The provider stopped in the middle of an answer: try again, or choose another model.",
-    "auth": "The provider refused the API key: run setup and paste a valid key.",
+    "auth": "The provider refused the API key or this kind of connection: check the key in setup. "
+    "If the key is right, the provider does not allow this program: choose another one.",
     "billing": "The account has no credit or free requests left: top up, wait for the reset, or choose another provider.",
     "model_not_found": "The provider does not have this model: run setup and choose another one.",
     "context_length": "The conversation is too long for this model: compact it, or start a new session.",
