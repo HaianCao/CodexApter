@@ -10,10 +10,12 @@ All notable changes to CodexApter are listed here. The format follows
 - **Automatic API type.** Setup finds which API a provider has, completes the address and picks the connection, without generating anything.
 - **Automatic adaptation.** When a provider refuses optional parts of a request, the request is sent again without them. This works for any provider and model.
 - **Works with more models.** Codex is told about the session's model. The "Model metadata not found" warning is gone, subagents start on Responses providers, and `CODEX_CA_ENABLE_SUBAGENTS=1` no longer needs a catalog of your own.
+- **Visible waits.** Codex shows when a request will be sent again and why, instead of waiting silently.
 - After a session, the terminal says what the provider does not support, why requests failed and what to do.
 - A documentation site. The README is now a short overview.
 
 ### Changed
+- Final failures say in plain words what happened and what to do. Codex no longer reconnects five times first.
 - **New setup page.** It asks for a base URL and an API key, loads the models and is ready to run. Name and API type can be changed under **More settings**; about thirty other fields are gone from the page.
 - Technical options are set in `config.toml` only. Existing values keep working.
 - **Run Codex** remembers the chosen provider, model and effort.

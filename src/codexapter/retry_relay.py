@@ -11,6 +11,8 @@ resent after the policy's delay; a deterministic one (bad key, no credit,
 unknown model, context overflow, content policy, invalid request) reaches the
 CLI at once. Output already forwarded is never resent.
 
+Before a wait, the CLI gets a failure it shows as a retry and sends the request
+again; the relay then waits for what is left (see ``protoverta.cli_notices``).
 The last failure is marked ``x-should-retry: false`` so the CLI does not retry
 it on top. For a short window after giving up, further failures pass straight
 through: Codex reconnects and Claude Code resends a 400 with fewer features,
@@ -34,11 +36,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Self
 from urllib.parse import urlsplit
 
 from protoverta.adaptation import AdaptedRequest, RequestAdapter
+from protoverta.cli_notices import Answer, ClientWait, failure_answer, request_key, shows_waits, wait_answer
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail, prompt_too_long
 from protoverta.retry import RetryRun, RetryState, read_until_output, useful_to_client
 
@@ -78,6 +82,7 @@ UPSTREAM_TIMEOUT_SECONDS = 600
 FIRST_ANSWER_SECONDS = 240
 _STREAMING = re.compile(rb'"stream"\s*:\s*true')
 _CHUNK = 65536
+_SILENT = "The provider accepted the request but sent no answer for {}s. Try again, or choose another model."
 #: A stream that still has no output after this much is passed on as it is.
 _LONGEST_START = 8 * 1024 * 1024
 
@@ -100,6 +105,23 @@ def _compactable_error(
         return json.dumps({"type": "error", "error": error}).encode()
     error = {"type": "invalid_request_error", "code": "context_length_exceeded", "message": message}
     return json.dumps({"error": error}).encode()
+
+
+def _watched_request(protocol: str, body: bytes) -> Callable[[], str] | None:
+    """How to recognize the request when the CLI sends it again; None when the user does not see it."""
+    try:
+        request = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(request, dict) or not shows_waits(request):
+        return None
+    return lambda: request_key(protocol, request)
+
+
+def _reported_error(data: str | None) -> dict[str, Any]:
+    """The error a provider reported inside its stream."""
+    kind, message = error_detail(data) if data is not None else ("", "")
+    return {"type": kind or "server_error", "message": message or "The answer ended before any content."}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -159,6 +181,8 @@ class RetryRelay(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     server: RetryRelay
+    #: Whether the CLI waits for a stream of events, in which a failure can be reported.
+    _streaming = False
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -209,13 +233,28 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(400, {"Content-Type": "application/json"}, b'{"error":{"message":"Malformed request body"}}')
             return
         log = self.server.log
-        run = RetryRun(self.server.policy, self.server.state, lambda message: log(f"{where}: {message}"), self._wait)
-        generation = self.command == "POST" and path.endswith(f"/{self.server.protocol}")
-        adapted = self.server.adapter.start(body) if generation else None
-        early = generation and _STREAMING.search(body) is not None
+        protocol, state = self.server.protocol, self.server.state
+        generation = self.command == "POST" and path.endswith(f"/{protocol}")
+        self._streaming = generation and _STREAMING.search(body) is not None
+        key = _watched_request(protocol, body) if self._streaming else None
+        run = RetryRun(
+            self.server.policy,
+            state,
+            lambda message: log(f"{where}: {message}"),
+            self._wait,
+            client=protocol,
+            key=key,
+            earlier=state.come_back(key) if key is not None else None,
+        )
+        adapted = run.adapted or (self.server.adapter.start(body) if generation else None)
+        run.adapted = adapted
+        early = self._streaming and not run.retries
         try:
+            run.finish_wait()
             while self._attempt(run, body, adapted, FIRST_ANSWER_SECONDS if early else UPSTREAM_TIMEOUT_SECONDS):
                 early = early and not run.retries
+        except ClientWait as wait:
+            self._answer(wait_answer(protocol, wait))
         except _ClientGone:
             run.note("the CLI cancelled the request; retries stopped")
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -249,7 +288,10 @@ class _Handler(BaseHTTPRequestHandler):
             if (may_ask_again or not silent) and run.again("network", reason, at_once=silent):
                 return True
             run.give_up(reason)
-            self._send_error(f"Provider unreachable after {run.retries} retries: {error}")
+            if silent:
+                self._send_error(_SILENT.format(limit), "upstream_timeout")
+            else:
+                self._send_error(f"Provider unreachable after {run.retries} retries: {error}", "upstream_transport")
             return False
         if not streaming:
             self._accepted(run, adapted)
@@ -284,7 +326,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return True
             run.give_up(reason)
             if silent:
-                self._send_error(f"The provider accepted the request but sent no answer for {limit}s")
+                self._send_error(_SILENT.format(limit), "upstream_timeout")
             else:
                 self._final_stream_failure(prefix, data)
             return False
@@ -298,7 +340,8 @@ class _Handler(BaseHTTPRequestHandler):
             run.give_up(f"redirect refused (HTTP {error.code})")
             self._send_error(
                 f"The provider redirected this request (HTTP {error.code}). "
-                "The API key was not forwarded; check the base URL."
+                "The API key was not forwarded; check the base URL.",
+                "redirected",
             )
             return False
         if adapted is not None and adapted.refused(error.code, payload):
@@ -329,8 +372,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(400, {"Content-Type": "application/json"}, compactable, final=True)
             return
         if self.server.protocol == "responses":
-            # Codex reports a forwarded response.failed event itself.
-            self._send(200, {"Content-Type": "text/event-stream"}, prefix, final=True)
+            failed = json.dumps({"error": _reported_error(data)}).encode()
+            self._send(502, {"Content-Type": "application/json"}, failed, final=True)
             return
         # A Messages client expects an HTTP error for a failure before output.
         try:
@@ -347,8 +390,8 @@ class _Handler(BaseHTTPRequestHandler):
             final=True,
         )
 
-    def _send_error(self, message: str) -> None:
-        body = {"type": "error", "error": {"type": "api_error", "message": message}}
+    def _send_error(self, message: str, code: str) -> None:
+        body = {"type": "error", "error": {"type": "api_error", "message": message, "code": code}}
         self._send(502, {"Content-Type": "application/json"}, json.dumps(body).encode(), final=True)
 
     def _headers(self, headers: Any, final: bool) -> None:
@@ -361,7 +404,13 @@ class _Handler(BaseHTTPRequestHandler):
         if final:
             self.send_header("x-should-retry", "false")
 
+    def _answer(self, answer: Answer) -> None:
+        self._send(answer.status, {"Content-Type": answer.content_type, **answer.headers}, answer.body)
+
     def _send(self, status: int, headers: Any, payload: bytes, *, final: bool = False) -> None:
+        if final and self._streaming and (answer := failure_answer(self.server.protocol, status, payload)):
+            self._answer(answer)
+            return
         self.send_response(status)
         self._headers(headers, final)
         self.send_header("Content-Length", str(len(payload)))

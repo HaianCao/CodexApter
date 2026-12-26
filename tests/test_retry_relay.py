@@ -3,6 +3,7 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -65,9 +66,15 @@ class Upstream:
         self.server.server_close()
 
 
-def call(url):
+WATCHED = {"model": "m", "input": "hi", "stream": True, "tools": [{"type": "function", "name": "shell"}]}
+
+
+def call(url, body=None):
     request = urllib.request.Request(
-        url + "/responses", data=b'{"model":"m","input":"hi"}', headers={"Authorization": "Bearer key"}, method="POST"
+        url + "/responses",
+        data=json.dumps(body or {"model": "m", "input": "hi"}).encode(),
+        headers={"Authorization": "Bearer key"},
+        method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
@@ -120,9 +127,33 @@ class RelayTests(unittest.TestCase):
         failed = sse(CREATED, FAILED)
         upstream = Upstream((200, "text/event-stream", failed))
         status, body, headers = call(self.relay(upstream, max_retries=1))
-        self.assertEqual((status, body), (200, failed))  # Codex reports response.failed itself.
+        self.assertEqual((status, json.loads(body)["error"]["message"]), (502, "backend busy"))
         self.assertEqual(headers.get("x-should-retry"), "false")
         self.assertEqual(len(upstream.requests), 2)
+
+    def test_codex_is_told_about_a_wait_and_the_next_request_continues_it(self):
+        upstream = Upstream(
+            (503, "application/json", b'{"error":{"message":"no capacity"}}'), (200, "text/event-stream", OK_STREAM)
+        )
+        url = self.relay(upstream, delay_seconds=3)
+        status, body, _ = call(url, WATCHED)
+        failure = json.loads(body.decode().strip().rsplit("data: ", 1)[1])["response"]["error"]
+        self.assertEqual((status, failure["code"]), (200, "server_error"))
+        self.assertIn("The model is busy (HTTP 503): no capacity. Next try in 3s (1 of 10).", failure["message"])
+        self.assertEqual(len(upstream.requests), 1)
+        started = time.monotonic()
+        again = {**WATCHED, "client_metadata": {"attempt": "2"}}
+        self.assertEqual(call(url, again)[:2], (200, OK_STREAM))
+        self.assertGreater(time.monotonic() - started, 2)
+        self.assertIn("succeeded after 1 retries", self.log())
+
+    def test_a_final_failure_tells_codex_what_to_do(self):
+        for reply in ((401, "application/json", BAD_KEY), (200, "text/event-stream", sse(CREATED, FAILED))):
+            with self.subTest(reply=reply[0]):
+                status, body, _ = call(self.relay(Upstream(reply), max_retries=0), WATCHED)
+                self.assertEqual(status, 200)
+                self.assertIn(b'"code": "invalid_prompt"', body)
+                self.assertIn(b"in setup" if reply[0] == 401 else b"backend busy", body)
 
     def test_codex_reconnects_after_giving_up_pass_straight_through(self):
         upstream = Upstream((503, "application/json", NO_CHANNEL))

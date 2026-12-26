@@ -127,7 +127,7 @@ def build_invocation(
     configured_base_url = _check_provider(provider)
     executable = find_program("codex")
     if not executable:
-        raise LaunchError("Codex CLI was not found on PATH.")
+        raise LaunchError("Codex CLI was not found on PATH. Install it and verify with: codex --version")
     try:
         prefix = command_prefix(executable, "codex", "@openai/codex")
     except ValueError as exc:
@@ -156,6 +156,10 @@ def build_invocation(
         # One retry layer: the relay or the gateway waits and resends, so
         # Codex's own quick request retries would multiply every cycle.
         overrides.append(f"model_providers.{codex_id}.request_max_retries=0")
+        from protoverta.cli_notices import CODEX_STREAM_RETRIES
+
+        # Codex shows a wait as a lost connection, so it needs one reconnect for each.
+        overrides.append(f"model_providers.{codex_id}.stream_max_retries={CODEX_STREAM_RETRIES}")
         overrides.append(f"model_providers.{codex_id}.stream_idle_timeout_ms={_retry_idle_ms(policy)}")
     catalog = os.environ.get("CODEX_CA_MODEL_CATALOG")
     overrides.extend(catalog_override(catalog, model, prefix))
@@ -223,9 +227,13 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
         raise LaunchError(f"Unsupported upstream protocol: {provider.protocol}")
     token = resolve_token(config, provider)
     if not token:
-        raise LaunchError(f"Provider '{provider.id}' needs an API key for gateway mode.")
+        raise LaunchError(f"No API key is saved for {provider.display_name}. Run codex-ca setup and paste it.")
     try:
-        registry_options: dict[str, Any] = {"max_body_bytes": MAX_REQUEST_BYTES, "adapt_requests": True}
+        registry_options: dict[str, Any] = {
+            "max_body_bytes": MAX_REQUEST_BYTES,
+            "adapt_requests": True,
+            "cli_notices": True,
+        }
         if model is not None:
             from protoverta.model_snapshot import ModelSnapshot, SnapshotModel
 
@@ -286,7 +294,7 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
             **registry_options,
         )
     except (ImportError, OSError, TypeError, ValueError) as exc:
-        raise LaunchError(f"Invalid or incompatible Protoverta gateway configuration: {exc}") from exc
+        raise LaunchError(f"Cannot start the local gateway for {provider.display_name}: {exc}") from exc
     return gateway, gateway_session
 
 

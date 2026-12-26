@@ -87,9 +87,8 @@ def test_a_provider_that_stays_silent_is_reported_after_the_second_time(monkeypa
         url = f"http://127.0.0.1:{provider.server_port}/v1"
         with retry_relay.RetryRelay(url, policy, "responses", log.append) as relay:
             request = urllib.request.Request(f"{relay.base_url}/responses", b'{"stream":true}')
-            with pytest.raises(urllib.error.HTTPError) as error:
-                urllib.request.urlopen(request, timeout=10)
-            error.value.close()
+            with urllib.request.urlopen(request, timeout=10) as answer:
+                assert b"sent no answer for 0.6s" in answer.read()
     finally:
         closing.set()
         provider.shutdown()
