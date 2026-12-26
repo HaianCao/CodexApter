@@ -35,9 +35,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, "redirects are not followed", headers, fp)
 
 
-def _headers(style: str, token: str) -> dict[str, str]:
+def _headers(style: str, token: str, messages: bool) -> dict[str, str]:
+    """``messages`` marks a request to the Anthropic API; some providers list other models for it."""
     auth = {"x-api-key": token} if style == "api_key" else {"Authorization": f"Bearer {token}"}
-    return {**auth, "anthropic-version": _ANTHROPIC_VERSION, "User-Agent": USER_AGENT}
+    version = {"anthropic-version": _ANTHROPIC_VERSION} if messages else {}
+    return {**auth, **version, "User-Agent": USER_AGENT}
 
 
 def _message(raw: bytes) -> str:
@@ -58,6 +60,15 @@ def _web_page(raw: bytes) -> bool:
 def _blocked_by_firewall(status: int | None, raw: bytes) -> bool:
     """Cloudflare refused this program (error 1010) before the provider saw the key."""
     return status == 403 and b"error code: 1010" in raw[:200]
+
+
+def _empty_list(raw: bytes) -> bool:
+    """The model list was read, and has no model in it."""
+    try:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
+        return False
+    return (body.get("data") if isinstance(body, dict) else body) == []
 
 
 def _names_no_model(status: int | None, raw: bytes) -> bool:
@@ -137,6 +148,7 @@ class ProbeResult:
     key_rejected: bool = False
     official_client_only: bool = False
     models_available: bool | None = None
+    lists_no_models: bool = False
     endpoint_available: bool | None = None
     notes: list[str] = field(default_factory=list)
 
@@ -150,8 +162,9 @@ class ProbeResult:
 class _Check:
     """The requests of one connection check and what their answers showed."""
 
-    def __init__(self, token: str, open_url: Callable[..., Any]) -> None:
+    def __init__(self, token: str, open_url: Callable[..., Any], messages: bool) -> None:
         self.token = token
+        self.messages = messages
         self.open_url = open_url
         self.result = ProbeResult()
         self.web_page = self.firewall = False
@@ -189,7 +202,7 @@ class _Check:
         """Bearer first, then x-api-key: (accepted style, last status, rejections)."""
         rejected, status = 0, None
         for style in ("bearer", "api_key"):
-            status, raw = self.request(method, url, {**_headers(style, self.token), **extra}, body)
+            status, raw = self.request(method, url, {**_headers(style, self.token, self.messages), **extra}, body)
             if _web_page(raw):
                 self.web_page = True
                 return None, 404, rejected
@@ -227,7 +240,8 @@ def check_connection(
     public and accept any key. ``POST {}`` answers 400/422 for a valid key and
     401/403 for a rejected one, without generating anything.
     """
-    check = _Check(token, opener or urllib.request.build_opener(_NoRedirect).open)
+    open_url = opener or urllib.request.build_opener(_NoRedirect).open
+    check = _Check(token, open_url, endpoint_url.endswith("/messages"))
     result = check.result
     style, status, rejected = check.attempt("POST", endpoint_url, {"Content-Type": "application/json"}, b"{}")
     if result.official_client_only:
@@ -270,11 +284,16 @@ def check_connection(
             return result
         result.auth_mode = models_style
     else:
-        status, raw = check.request("GET", models_url, _headers(models_style, token))
+        status, raw = check.request("GET", models_url, _headers(models_style, token, check.messages))
         if _web_page(raw):
             status = 404
     if status == 200:
         result.models_available = True
+        if result.endpoint_available and _empty_list(raw):
+            result.lists_no_models = True
+            result.notes.append(
+                f"This provider lists no models for the {protocol_label} API. If a model is not found, choose another provider API."
+            )
     elif status in (404, 405):
         result.models_available = False
         result.notes.append("This provider has no model list. Enter the model ID yourself.")
@@ -313,9 +332,11 @@ def find_api(
 
         with ThreadPoolExecutor(len(labels)) as pool:
             results = dict(zip(labels, pool.map(check, labels), strict=True))
-        for protocol, result in results.items():
-            if result.endpoint_available:
-                return base, protocol, result
+        available = [(protocol, result) for protocol, result in results.items() if result.endpoint_available]
+        if available:
+            # An API without models may exist at the address and still serve none of them.
+            protocol, result = next((item for item in available if not item[1].lists_no_models), available[0])
+            return base, protocol, result
         # A refused key, a busy provider or no network: another address would not help.
         for result in results.values():
             if result.endpoint_available is None:

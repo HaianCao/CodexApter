@@ -393,3 +393,24 @@ def test_no_answer_can_break_the_check(raw, status):
 def test_half_an_emoji_in_a_provider_message_can_be_shown():
     message = friendly_http_error(503, b'{"error":{"message":"busy \\ud83d"}}')
     assert "busy ?" in message
+
+
+def test_automatic_skips_an_api_that_lists_no_models():
+    empty = {"data": [], "has_more": False}
+
+    def opener(request, timeout):
+        messages = request.get_header("Anthropic-version") is not None
+        if request.get_method() == "GET":
+            return _Response(200, empty if messages else OK[1])
+        raise urllib.error.HTTPError(request.full_url, 400, "error", Message(), io.BytesIO(b"{}"))
+
+    def probe(*args, **kwargs):
+        return check_connection(*args, **kwargs, opener=opener)
+
+    body = {"id": "demo", "base_url": "https://p.test/v1", "protocol": "auto", "auth_mode": "auto", "api_key": "k"}
+    resolved, notes = detect_connection(Config(), body, probe)
+    assert resolved["protocol"] not in ("messages", "anthropic_messages")
+    assert not any("lists no models" in note for note in notes)
+    # When the user chose that API, the page says why models may not be found.
+    result = probe("https://p.test/v1/models", "https://p.test/v1/messages", "k", protocol_label="Messages")
+    assert result.lists_no_models and "choose another provider API" in result.notes[0]

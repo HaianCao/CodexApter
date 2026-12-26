@@ -45,6 +45,8 @@ All notable changes to CodexApter are listed here. The format follows
 - Providers whose firewall blocks Python's default name work. This was reported as a rejected key.
 - A provider that is down or paused, or lacks the chosen API, is named as such, with its own message.
 - Model lists in unusual formats are read, and errors name the cause.
+- An API that exists at the address but lists no models is no longer chosen when the provider has another one with models.
+- Models of a provider with an Anthropic Messages API are listed completely and under their usual names.
 - Adding a second provider on the same address no longer replaces the first.
 - `codex-ca run -p NAME` uses that provider's own model.
 - Comments and other lines of `.env` are kept, linked `.env` and `config.toml` files stay links, and files saved by Windows editors with a byte order mark are read.

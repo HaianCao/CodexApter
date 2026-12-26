@@ -336,6 +336,24 @@ def _direct_models(
     return models, info
 
 
+def _read_models(headers, read, error_type):
+    """Read a model list as an ordinary request, then as an Anthropic one if that gives nothing.
+
+    With ``anthropic-version`` some providers rename models, leave some out or
+    list none at all. Anthropic's own API refuses requests without it.
+    """
+    if "anthropic-version" not in headers:
+        return read(headers)
+    try:
+        models = read({name: value for name, value in headers.items() if name != "anthropic-version"})
+        if any(models):
+            return models
+    except error_type as error:
+        if UNREACHABLE in str(error):
+            raise
+    return read(headers)
+
+
 def fetch_models(
     config: Config,
     provider: Provider,
@@ -360,11 +378,14 @@ def fetch_models(
         headers["x-api-key" if provider.auth_mode == "api_key" else "Authorization"] = (
             token if provider.auth_mode == "api_key" else f"Bearer {token}"
         )
-    if provider.execution_mode == "gateway":
+
+    def read(headers):
+        if provider.execution_mode != "gateway":
+            return _direct_models(provider, headers, timeout, budget)
         info = _gateway_models(config, provider, headers, timeout, budget)
-        models = [item["id"] for item in info]
-    else:
-        models, info = _direct_models(provider, headers, timeout, budget)
+        return [item["id"] for item in info], info
+
+    models, info = _read_models(headers, read, DiscoveryError)
     if not models:
         raise DiscoveryError("Model discovery returned no usable model IDs.")
     entry: dict[str, Any] = {"identity": identity, "fetched_at": time.time(), "models": models}
