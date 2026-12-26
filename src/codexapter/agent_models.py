@@ -1,7 +1,7 @@
 """Session-only model defaults; never enables Codex agent tools."""
 
 from .errors import ConfigError, LaunchError
-from .harness import detect_version, require_schema
+from .harness import detect_version, require_schema, schema_supported
 from .toml_text import toml_value
 
 
@@ -42,9 +42,13 @@ def validate_agent_models(value):
 
 def agent_overrides(prefix, options, model, effort):
     options = validate_agent_models(options)
-    if options.get("policy", "inherit") == "inherit":
+    policy = options.get("policy", "inherit")
+    if policy == "inherit":
         return []
-    require_schema(detect_version(prefix), "Agent model overrides", LaunchError)
+    version = detect_version(prefix)
+    if policy == "selected" and not schema_supported(version):
+        return []  # Setup saves "selected" by itself, so it never stops a launch.
+    require_schema(version, "Agent model overrides", LaunchError)
     selected = _model(options.get("default", model))
     requested_effort = options.get("effort", "inherit")
     requested_effort = effort if requested_effort == "inherit" else requested_effort

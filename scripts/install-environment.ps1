@@ -101,7 +101,7 @@ function New-AdapterEnvironment {
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the candidate Python environment. Previous installation was preserved.' }
     $candidatePython = Join-Path $candidate 'Scripts\python.exe'
     & $candidatePython -I -m pip install --disable-pip-version-check $Target @GatewayPackages | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'Candidate package installation failed. Previous installation was preserved.' }
+    if ($LASTEXITCODE -ne 0) { throw 'The packages could not be installed. Check the internet connection and run the installer again. Previous installation was preserved.' }
     & $candidatePython -I -m pip check | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Candidate dependency check failed. Previous installation was preserved.' }
     & $candidatePython -I -m "${Module}.cli" --help | Out-Host

@@ -87,6 +87,8 @@ def test_selected_protocol_version_and_auth_reach_every_catalog_page(tmp_path, m
         result = catalog.fetch_models(config, provider, token="synthetic-key", cache_sink=entries.append)
     identifiers = result if CODEX else [item["id"] for item in result]
     assert sorted(identifiers) == (["model-a", "model-b"] if protocol == "messages" else ["model-b"])
+    if protocol == "messages":  # This provider, like Anthropic, refuses the list without a version.
+        assert "anthropic-version" not in observed.pop(0)[1]
     assert len(observed) == (2 if protocol == "messages" else 1)
     if protocol == "messages":
         assert parse_qs(urlsplit(observed[1][0]).query)["after_id"] == ["model-b"]
@@ -116,3 +118,39 @@ def test_codex_messages_cache_rejects_missing_or_changed_version_policy(tmp_path
     assert catalog.cached_models(provider, cache, config=config) == (["m"], False)
     monkeypatch.setattr(catalog, "_MESSAGES_API_VERSION", "2099-01-01")
     assert catalog.cached_models(provider, cache, config=config) == ([], True)
+
+
+def test_models_keep_their_usual_names_when_the_provider_has_two_lists(tmp_path, monkeypatch):
+    monkeypatch.setenv(("CODEX_CA" if CODEX else "CLAUDE_CA") + "_ENV_FILE", str(tmp_path / "unused.env"))
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            names = ["anthropic/lab/a[1m]"] if self.headers.get("anthropic-version") else ["lab/a", "lab/b"]
+            encoded = json.dumps({"data": [{"id": name} for name in names]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        provider = configuration.Provider(
+            "fixture",
+            "Fixture",
+            f"http://127.0.0.1:{server.server_port}/v1",
+            protocol="anthropic_messages" if CODEX else "messages",
+            execution_mode="gateway",
+        )
+        if CODEX:
+            provider.discovery.enabled = True
+        config = configuration.Config(providers={"fixture": provider}, path=tmp_path / "config.toml")
+        result = catalog.fetch_models(config, provider, token="synthetic-key", cache_sink=lambda entry: None)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (result if CODEX else [item["id"] for item in result]) == ["lab/a", "lab/b"]

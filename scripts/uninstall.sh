@@ -72,14 +72,17 @@ if [ "$path_changes" -eq 1 ]; then
     for profile in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
         [ -f "$profile" ] || continue
         grep -Fq "# >>> $ADAPTER_COMMAND PATH >>>" "$profile" || continue
-        # Remove only the block install.sh added, plus the blank line before it.
+        # Remove only the block install.sh added, plus the blank line before it. Without its
+        # end marker nothing is removed. The profile itself is kept: it may be a link.
+        edited="$(mktemp)"
         awk -v start="# >>> $ADAPTER_COMMAND PATH >>>" -v stop="# <<< $ADAPTER_COMMAND PATH <<<" '
-            $0 == start { skip = 1; if (held) held = 0; next }
+            $0 == start && !skip { skip = 1; block = (held ? "\n" : "") $0 "\n"; held = 0; next }
             skip && $0 == stop { skip = 0; next }
-            skip { next }
+            skip { block = block $0 "\n"; next }
             { if (held) print ""; if ($0 == "") { held = 1; next } held = 0; print }
-            END { if (held) print "" }
-        ' "$profile" > "$profile.$ADAPTER_PACKAGE.tmp" && mv "$profile.$ADAPTER_PACKAGE.tmp" "$profile"
+            END { if (skip) printf "%s", block; if (held) print "" }
+        ' "$profile" > "$edited" && cat "$edited" > "$profile"
+        rm -f "$edited"
     done
 else
     echo "PATH left unchanged (--no-path-changes)."

@@ -1,4 +1,9 @@
+import sys
+
 import pytest
+
+# These need a Unix shell. The Windows job accepts no skipped test, so they are not collected there.
+collect_ignore = ["test_uninstall_unix.py"] if sys.platform == "win32" else []
 
 
 @pytest.fixture(autouse=True)

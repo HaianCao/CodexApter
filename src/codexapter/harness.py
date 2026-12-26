@@ -11,8 +11,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TypeGuard
 
-# A cold native CLI start (a large executable scanned by antivirus on first
-# run) can take several seconds; 3 s silently disabled version-gated features.
+# A first start can take several seconds while antivirus software scans the executable. Without a
+# version, settings that depend on it are left out.
 VERSION_PROBE_SECONDS = 15
 _ESSENTIAL = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP"}
 
@@ -28,7 +28,7 @@ def parse_version(raw: bytes) -> tuple[int, int, int] | None:
 
 
 def detect_version(prefix: list[str]) -> tuple[int, int, int] | None:
-    # Refresh after an executable/npm entry changes; cache no credential or env.
+    # The file's time and size are part of the key, so an updated CLI is asked again.
     identity: list[tuple[int, int] | None] = []
     for part in prefix:
         try:
@@ -50,8 +50,7 @@ def _probe(prefix: tuple[str, ...], identity: tuple) -> tuple[int, int, int] | N
                 target = root / key
                 target.mkdir()
                 env[key] = str(target)
-            # A regular file avoids pipe deadlocks; inspect at most 257 bytes.
-            # The trusted installed CLI owns its version command implementation.
+            # A file instead of a pipe cannot block the child; at most 257 bytes are read.
             with (root / "version").open("w+b") as output:
                 result = subprocess.run(
                     [*prefix, "--version"],
@@ -69,21 +68,27 @@ def _probe(prefix: tuple[str, ...], identity: tuple) -> tuple[int, int, int] | N
         return None
 
 
-# Releases whose launcher settings were exercised end to end (loopback client
-# smoke, tool loops). The schema-scoped settings first observed in 0.166.0 are
-# kept for newer releases, which install and auto-update independently; those
-# run with a visible warning instead of failing or silently dropping settings.
-VERIFIED_VERSIONS = frozenset({(0, 166, 0), (0, 167, 0)})
+# Releases tested end to end with the launcher. Newer ones use the same settings and print a
+# warning, because Codex updates by itself.
+VERIFIED_VERSIONS = frozenset({(0, 166, 0), (0, 167, 0), (0, 180, 0)})
 MINIMUM_SCHEMA_VERSION = (0, 166, 0)
 
 
 def schema_supported(version: tuple[int, int, int] | None) -> TypeGuard[tuple[int, int, int]]:
-    """True for verified releases and newer 0.x releases using the same settings."""
-    return version is not None and version[0] == 0 and version >= MINIMUM_SCHEMA_VERSION
+    """True for every release since the settings appeared; Codex updates itself."""
+    return version is not None and version >= MINIMUM_SCHEMA_VERSION
 
 
 def describe(version: tuple[int, int, int] | None) -> str:
     return "an unknown version" if version is None else ".".join(map(str, version))
+
+
+def newer_release_note(version: tuple[int, int, int]) -> str:
+    """One sentence for every feature, so a launch shows it once."""
+    return (
+        f"Codex CLI {describe(version)} is newer than the release CodexApter was tested with "
+        f"({describe(max(VERIFIED_VERSIONS))}). If something misbehaves, update CodexApter."
+    )
 
 
 def require_schema(
@@ -92,14 +97,10 @@ def require_schema(
     """Allow verified/newer releases (newer ones warn); reject older or unknown CLIs."""
     if not schema_supported(version):
         raise exception(
-            f"{feature} requires Codex CLI {describe(MINIMUM_SCHEMA_VERSION)} or newer; found {describe(version)}. Update Codex or choose Inherit harness settings."
+            f"{feature} requires Codex CLI {describe(MINIMUM_SCHEMA_VERSION)} or newer; found {describe(version)}. Update Codex."
         )
-    if version not in VERIFIED_VERSIONS:
-        warnings.warn(
-            f"{feature} is verified with Codex CLI {', '.join(sorted(map(describe, VERIFIED_VERSIONS)))}; continuing with the same settings on {describe(version)}.",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+    if version > max(VERIFIED_VERSIONS):
+        warnings.warn(newer_release_note(version), RuntimeWarning, stacklevel=3)
     return version
 
 
@@ -108,16 +109,52 @@ def cross_protocol_overrides(prefix: list[str]) -> list[str]:
     settings = ['model_reasoning_summary="none"', "features.multi_agent=false", 'web_search="disabled"']
     if schema_supported(version):
         settings.append("agents.enabled=false")
-        if version not in VERIFIED_VERSIONS:
-            warnings.warn(
-                f"Codex CLI {describe(version)} is newer than the verified translated-route releases; retaining the same conservative settings. Subagents remain unverified.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
+        if version > max(VERIFIED_VERSIONS):
+            warnings.warn(newer_release_note(version), RuntimeWarning, stacklevel=2)
     elif version != (0, 164, 0):
         warnings.warn(
-            "Codex CLI version is not verified for translated routes; retaining conservative compatibility settings. Subagents remain unverified.",
+            f"Codex CLI version is not verified for translated providers (found {describe(version)}). Update Codex to {describe(MINIMUM_SCHEMA_VERSION)} or newer.",
             RuntimeWarning,
             stacklevel=2,
         )
     return settings
+
+
+# ``codex exec`` 0.180 warns about these ``-c`` settings and names a flag for each.
+_EXEC_FLAGS_VERSION = (0, 180, 0)
+_EXEC_FLAGS = {
+    "model_reasoning_effort": ("--effort",),
+    "model_reasoning_summary": ("--reasoning-summary",),
+    "web_search": ("--web-search",),
+    "agents.enabled": ("--subagents", "--no-subagents"),
+}
+
+
+def exec_flags(prefix: list[str], overrides: list[str], extra: list[str]) -> tuple[list[str], list[str]]:
+    """Give ``codex exec`` its dedicated flags; returns the remaining overrides and the arguments.
+
+    A flag the user typed wins: Codex refuses the same flag twice.
+    """
+    if extra[:1] != ["exec"]:
+        return overrides, extra
+    version = detect_version(prefix)
+    if version is None or version < _EXEC_FLAGS_VERSION:
+        return overrides, extra
+    at = 2 if extra[1:2] in (["resume"], ["fork"], ["review"]) else 1
+    fresh = not {"resume", "fork", "review"}.intersection(extra)  # Options may precede the subcommand.
+    typed = {argument.split("=", 1)[0] for argument in extra}
+    kept: list[str] = []
+    flags: list[str] = []
+    for override in overrides:
+        key, value = override.split("=", 1)
+        names = _EXEC_FLAGS.get(key)
+        # Only a new session takes the agents flag, and ``exec review`` has no search flag.
+        refused = (not fresh) if key == "agents.enabled" else key == "web_search" and extra[1:2] == ["review"]
+        if names is None or refused:
+            kept.append(override)
+        elif not typed.intersection(names):
+            if len(names) == 2:
+                flags.append(names[0] if value == "true" else names[1])
+            else:
+                flags += [names[0], value.strip('"')]
+    return kept, [*extra[:at], *flags, *extra[at:]]

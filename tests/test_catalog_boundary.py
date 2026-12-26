@@ -68,3 +68,9 @@ def test_truncated_provider_response_has_typed_error_and_closes(tmp_path, monkey
         catalog.fetch_models(config, provider, cache=tmp_path / "cache.json")
     assert "synthetic-partial" not in str(caught.value)
     assert response.closed
+
+
+def test_a_model_list_without_the_data_wrapper_is_read(tmp_path, monkeypatch):
+    config, provider = config_and_provider(tmp_path, monkeypatch)
+    monkeypatch.setattr(catalog, "_open", lambda *args, **kwargs: io.BytesIO(b'[{"id":"b"},{"id":"a"},7]'))
+    assert catalog.fetch_models(config, provider, cache=tmp_path / "cache.json") == ["a", "b"]

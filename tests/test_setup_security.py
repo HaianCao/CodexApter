@@ -27,7 +27,7 @@ def handler(tmp_path):
         return Server()
 
     with (
-        patch.object(web, "ThreadingHTTPServer", side_effect=server),
+        patch.object(web, "SetupHTTPServer", side_effect=server),
         patch.object(web.webbrowser, "open"),
         patch.object(web.secrets, "token_urlsafe", return_value="fixture-token"),
     ):

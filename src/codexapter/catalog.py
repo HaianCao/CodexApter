@@ -1,22 +1,24 @@
+"""Model lists: reading them from a provider and keeping them on disk."""
+
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 import time
-import uuid
 from contextlib import nullcontext
 from http.client import HTTPException
 from pathlib import Path
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .config import Config, Provider, cache_path, migrate_legacy_cache
+from .connection_probe import UNREACHABLE, UNREADABLE_MODEL_LIST, USER_AGENT, friendly_http_error
 from .credentials import resolve_token
 from .errors import DiscoveryError
 from .http_deadline import Deadline, DeadlineHTTPHandler, DeadlineHTTPSHandler, attach_deadline
-from .settings_store import SettingsGuard
+from .settings_store import SettingsGuard, atomic_bytes, user_path
 
 _UNSET = object()
 _MESSAGES_API_VERSION = "2023-06-01"
@@ -57,8 +59,8 @@ def cached_model_names(config, provider, identifiers, *, token=_UNSET):
         return {}
 
 
-# Catalog documents are shallow. Python 3.14 parses far deeper JSON without
-# RecursionError, so bound nesting explicitly instead of relying on the parser.
+# Model lists are shallow. Python 3.14 parses very deep JSON without an error, so the depth is
+# limited here.
 MAX_JSON_DEPTH = 64
 
 
@@ -93,6 +95,21 @@ def _open(request, *, timeout):
     return build_opener(_NoRedirect(), DeadlineHTTPHandler(), DeadlineHTTPSHandler()).open(request, timeout=timeout)
 
 
+def _open_catalog(provider: Provider, request, *, timeout):
+    """Open a model-list request, turning provider errors into one actionable sentence."""
+    try:
+        return _open(request, timeout=timeout)
+    except HTTPError as exc:
+        try:
+            body = exc.read(4096) if exc.fp is not None else b""
+        except (OSError, ValueError):
+            body = b""
+        exc.close()
+        raise DiscoveryError(f"{provider.display_name}: {friendly_http_error(exc.code, body)}") from None
+    except (URLError, OSError, HTTPException):
+        raise DiscoveryError(f"{provider.display_name}: {UNREACHABLE}") from None
+
+
 def _identity(provider: Provider, config=None, *, token=_UNSET) -> dict:
     from .gateway_options import catalog_policy_fingerprint
 
@@ -116,9 +133,8 @@ def _identity(provider: Provider, config=None, *, token=_UNSET) -> dict:
     return result
 
 
-# Token limits that providers report in their model lists. These are the
-# provider's own numbers (OpenRouter and TokenHarbor report them; NVIDIA NIM
-# does not); nothing is estimated. The first positive integer found wins.
+# Fields in which providers report token limits. Nothing is estimated: some providers report none.
+# The first positive integer wins.
 _CONTEXT_FIELDS = (
     "context_window_tokens",
     "context_window",
@@ -205,14 +221,7 @@ def _read_cache(path: Path | None = None) -> dict:
 
 
 def _write_cache(data: dict, path: Path | None = None) -> None:
-    target = path or migrate_legacy_cache()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    atomic_bytes(path or migrate_legacy_cache(), json.dumps(data, indent=2, sort_keys=True).encode("utf-8"))
 
 
 def _note_skipped(items):
@@ -231,7 +240,7 @@ def cached_models(provider: Provider, path: Path | None = None, *, config=None) 
     if not isinstance(models, list):
         models = []
     fetched_at, now = entry.get("fetched_at"), time.time()
-    # Avoid float conversion of untrusted, potentially huge JSON integers.
+    # A huge JSON integer cannot be converted to float.
     stale = (
         isinstance(fetched_at, bool)
         or not isinstance(fetched_at, int | float)
@@ -252,6 +261,99 @@ def store_catalog(provider_id, entry, cache=None):
         pass  # A cache failure must not discard successful discovery.
 
 
+def _gateway_models(
+    config: Config, provider: Provider, headers: dict[str, str], timeout: float, budget: Deadline | None
+) -> list[dict[str, Any]]:
+    """The model list as Protoverta reads it, with the limits the provider states."""
+    try:
+        from protoverta.discovery import CatalogPolicy, fetch_catalog
+
+        policy_file = provider.gateway_runtime.get("catalog_policy_file")
+        policy = CatalogPolicy(
+            path=provider.discovery.path,
+            timeout=timeout,
+            pagination="after_id" if provider.protocol == "messages" else "none",
+            context_field=_GATEWAY_CONTEXT_FIELD,
+            output_field=_GATEWAY_OUTPUT_FIELD,
+            invalid_entries="skip",
+        )
+        if policy_file:
+            path = user_path(policy_file)
+            if not path.is_absolute():
+                path = (config.path.parent if config.path else Path.cwd()) / path
+            policy = CatalogPolicy.load(path, provider.base_url)
+        with nullcontext(budget) if budget is not None else Deadline(timeout) as active_budget:
+
+            def upstream_open(request, *, timeout):
+                attach_deadline(request, active_budget)
+                return _open_catalog(provider, request, timeout=min(timeout, active_budget.remaining()))
+
+            # Every model with a valid ID is listed; unusable details such as token limits are
+            # dropped.
+            items = fetch_catalog(provider.base_url, headers, policy, upstream_open=upstream_open)
+        _note_skipped(items)
+        return [item.as_dict() for item in items]
+    except ImportError:
+        raise DiscoveryError(
+            "Gateway discovery needs the Protoverta component. Run the installer command again to repair it."
+        ) from None
+    except (ValueError, OSError, TypeError):
+        raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}") from None
+
+
+def _direct_models(
+    provider: Provider, headers: dict[str, str], timeout: float, budget: Deadline | None
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Model IDs of an OpenAI-style list, and the limits of the models that state them."""
+    request = Request(provider.base_url + provider.discovery.path, headers=headers, method="GET")
+    try:
+        with nullcontext(budget) if budget is not None else Deadline(timeout) as active_budget:
+            attach_deadline(request, active_budget)
+            with _open_catalog(provider, request, timeout=active_budget.remaining()) as response:
+                raw = response.read(8_000_001)
+                active_budget.remaining()
+                if len(raw) > 8_000_000:
+                    raise DiscoveryError("The provider's model list is too large. Enter the model ID yourself.")
+                payload = _decode_json(raw)
+    except (OSError, ValueError, RecursionError, HTTPException):
+        raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}") from None
+    data = payload.get("data") if isinstance(payload, dict) else payload
+    if not isinstance(data, list):
+        raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}")
+    models = sorted(
+        {
+            item["id"].strip()
+            for item in data
+            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()
+        }
+    )
+    info: list[dict[str, Any]] = []
+    for item in data:
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip() and len(info) < 10000:
+            limits = _present_limits(item)
+            if limits:
+                info.append({"id": item["id"].strip(), "display_name": item["id"].strip(), **limits})
+    return models, info
+
+
+def _read_models(headers, read, error_type):
+    """Read a model list as an ordinary request, then as an Anthropic one if that gives nothing.
+
+    With ``anthropic-version`` some providers rename models, leave some out or
+    list none at all. Anthropic's own API refuses requests without it.
+    """
+    if "anthropic-version" not in headers:
+        return read(headers)
+    try:
+        models = read({name: value for name, value in headers.items() if name != "anthropic-version"})
+        if any(models):
+            return models
+    except error_type as error:
+        if UNREACHABLE in str(error):
+            raise
+    return read(headers)
+
+
 def fetch_models(
     config: Config,
     provider: Provider,
@@ -263,12 +365,11 @@ def fetch_models(
     token=_UNSET,
 ) -> list[str]:
     if not provider.discovery.enabled:
-        raise DiscoveryError(f"Provider '{provider.id}' does not expose model discovery.")
+        raise DiscoveryError("The model list is turned off for this provider. Enter the model ID yourself.")
     if provider.discovery.response_format != "openai_models_list":
         raise DiscoveryError(f"Unsupported model discovery format '{provider.discovery.response_format}'.")
-    headers = {"Accept": "application/json", "User-Agent": "CodexApter/0.1 (codex-ca)"}
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if provider.protocol == "messages":
-        # Match the Messages contract already used by the gateway and ClaudApter.
         headers["anthropic-version"] = _MESSAGES_API_VERSION
     if token is _UNSET:
         token = resolve_token(config, provider, required=False)
@@ -277,92 +378,17 @@ def fetch_models(
         headers["x-api-key" if provider.auth_mode == "api_key" else "Authorization"] = (
             token if provider.auth_mode == "api_key" else f"Bearer {token}"
         )
-    if provider.execution_mode == "gateway":
-        try:
-            from protoverta.discovery import CatalogPolicy, fetch_catalog
 
-            policy_file = provider.gateway_runtime.get("catalog_policy_file")
-            policy = CatalogPolicy(
-                path=provider.discovery.path,
-                timeout=timeout,
-                pagination="after_id" if provider.protocol == "messages" else "none",
-                context_field=_GATEWAY_CONTEXT_FIELD,
-                output_field=_GATEWAY_OUTPUT_FIELD,
-                invalid_entries="skip",
-            )
-            if policy_file:
-                path = Path(policy_file).expanduser()
-                if not path.is_absolute():
-                    path = (config.path.parent if config.path else Path.cwd()) / path
-                policy = CatalogPolicy.load(path, provider.base_url)
-            options = {}
-            if budget is not None:
+    def read(headers):
+        if provider.execution_mode != "gateway":
+            return _direct_models(provider, headers, timeout, budget)
+        info = _gateway_models(config, provider, headers, timeout, budget)
+        return [item["id"] for item in info], info
 
-                def upstream_open(request, *, timeout):
-                    attach_deadline(request, budget)
-                    return _open(request, timeout=min(timeout, budget.remaining()))
-
-                options["upstream_open"] = upstream_open
-            # Skip mode lists every model with a valid ID; malformed optional
-            # metadata such as token limits is dropped, never guessed.
-            items = fetch_catalog(provider.base_url, headers, policy, **options)
-            _note_skipped(items)
-            info = [item.as_dict() for item in items]
-        except ImportError:
-            raise DiscoveryError(
-                "Gateway discovery needs the Protoverta component. Run the installer command again to repair it."
-            ) from None
-        except (ValueError, OSError, TypeError):
-            raise DiscoveryError("Gateway catalog failed validation or exceeded its resource budget.") from None
-        models = [item["id"] for item in info]
-        if not models:
-            raise DiscoveryError("Model discovery returned no usable model IDs.")
-        entry = {"identity": identity, "fetched_at": time.time(), "models": models, "model_info": info}
-        if cache_sink is not None:
-            cache_sink(entry)
-        else:
-            store_catalog(provider.id, entry, cache)
-        return models
-    request = Request(provider.base_url + provider.discovery.path, headers=headers, method="GET")
-    try:
-        with nullcontext(budget) if budget is not None else Deadline(timeout) as active_budget:
-            attach_deadline(request, active_budget)
-            with _open(request, timeout=active_budget.remaining()) as response:
-                raw = response.read(8_000_001)
-                active_budget.remaining()
-                if len(raw) > 8_000_000:
-                    raise DiscoveryError("Model discovery response is too large (limit: 8 MB).")
-                payload = _decode_json(raw)
-    except HTTPError as exc:
-        try:
-            body = exc.read(4096) if exc.fp is not None else b""
-        except (OSError, ValueError):
-            body = b""
-        exc.close()
-        from .connection_probe import friendly_http_error
-
-        raise DiscoveryError(f"{provider.display_name}: {friendly_http_error(exc.code, body)}") from None
-    except (URLError, OSError, UnicodeError, ValueError, RecursionError, HTTPException) as exc:
-        raise DiscoveryError(f"Model discovery failed for '{provider.id}': {type(exc).__name__}.") from None
-    data = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(data, list):
-        raise DiscoveryError("Model discovery response does not contain a 'data' list.")
-    models = sorted(
-        {
-            item["id"].strip()
-            for item in data
-            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()
-        }
-    )
+    models, info = _read_models(headers, read, DiscoveryError)
     if not models:
-        raise DiscoveryError("Model discovery returned no usable model IDs.")
-    info = []
-    for item in data:
-        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip() and len(info) < 10000:
-            limits = _present_limits(item)
-            if limits:
-                info.append({"id": item["id"].strip(), "display_name": item["id"].strip(), **limits})
-    entry = {"identity": identity, "fetched_at": time.time(), "models": models}
+        raise DiscoveryError("The provider's model list is empty. Enter the model ID yourself.")
+    entry: dict[str, Any] = {"identity": identity, "fetched_at": time.time(), "models": models}
     if info:
         entry["model_info"] = info
     if cache_sink is not None:

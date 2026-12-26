@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .errors import LaunchError
+from .settings_store import user_path
 from .toml_text import toml_value
 
 
@@ -73,9 +74,10 @@ def validate_native_entry(entry):
         raise ValueError("invalid native search capability")
 
 
-def load_catalog(value: str, model: str) -> tuple[Path, dict]:
+def _read_catalog(value: str, model: str) -> tuple[Path, dict[str, dict]]:
+    """The file and its entries by slug; ``model`` must be one of them."""
     try:
-        path = Path(value).expanduser().resolve()
+        path = user_path(value).resolve()
         with path.open("rb") as stream:
             raw = stream.read(2 * 1024 * 1024 + 1)
         if len(raw) > 2 * 1024 * 1024:
@@ -96,35 +98,26 @@ def load_catalog(value: str, model: str) -> tuple[Path, dict]:
         raise LaunchError(
             "The selected model has no exact entry in CODEX_CA_MODEL_CATALOG; refusing an implicit fallback tool profile."
         )
-    return path, models[slugs.index(model)]
+    return path, dict(zip(slugs, models, strict=True))
+
+
+def load_catalog(value: str, model: str) -> tuple[Path, dict]:
+    path, models = _read_catalog(value, model)
+    return path, models[model]
 
 
 def catalog_override(value: str | None, model: str, prefix=None) -> list[str]:
     if not value:
         return []
-    path, _ = load_catalog(value, model)
+    path, models = _read_catalog(value, model)
     if prefix is not None:
         from .harness import detect_version, require_schema
 
         require_schema(detect_version(prefix), "Custom model catalog (0.166.0 ModelInfo schema)", LaunchError)
     try:
-        with path.open("rb") as source:
-            raw = source.read(2 * 1024 * 1024 + 1)
-        if len(raw) > 2 * 1024 * 1024:
-            raise ValueError
-        catalog = json.loads(raw, object_pairs_hook=_unique_object)
-        json.dumps(catalog, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        models = catalog["models"]
-        if (
-            not isinstance(models, list)
-            or not models
-            or len(models) > 10000
-            or model not in [item.get("slug") for item in models if isinstance(item, dict)]
-        ):
-            raise ValueError
-        for entry in models:
+        for entry in models.values():
             validate_native_entry(entry)
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+    except (ValueError, KeyError, TypeError):
         raise LaunchError(
             "Custom catalog must contain complete, valid Codex 0.166.0 ModelInfo entries; unknown metadata is not filled from another model."
         ) from None

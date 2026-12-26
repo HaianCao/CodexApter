@@ -160,7 +160,7 @@ class ConfigTests(unittest.TestCase):
                     ),
                     Provider("demo", "Demo", "https://example.test/v1", auth_secret_ref="demo-key"),
                 ),
-                token,
+                token.strip(),
             )
             remove_token("DEMO_TOKEN", config=config)
             self.assertNotIn("DEMO_TOKEN", env_path.read_text(encoding="utf-8"))

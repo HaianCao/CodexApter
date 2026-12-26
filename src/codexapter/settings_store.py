@@ -9,7 +9,29 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
+def user_path(value: str | Path) -> Path:
+    """The path with ``~`` replaced; an unknown ``~name`` stays, and is then reported as missing."""
+    path = Path(value)
+    try:
+        return path.expanduser()
+    except RuntimeError:
+        return path
+
+
+def _replace(temporary: Path, path: Path) -> None:
+    """Move the new file into place; on Windows a scanner or editor may hold the old one briefly."""
+    for _ in range(20):
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    os.replace(temporary, path)
+
+
 def atomic_bytes(path: Path, content: bytes) -> None:
+    """Replace the file at once, so that no reader sees half of it. A link keeps pointing to its file."""
+    path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -18,7 +40,7 @@ def atomic_bytes(path: Path, content: bytes) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        _replace(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

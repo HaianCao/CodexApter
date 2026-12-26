@@ -99,8 +99,8 @@ def _connection(kind: type[HTTPConnection], request: Request) -> type[HTTPConnec
             self._create_connection = self._connect_socket
 
         def _connect_socket(self, address: tuple[str, int], timeout: float, source_address: Any) -> socket.socket:
-            # Platform DNS lookup cannot be interrupted by socket shutdown.
-            # Recheck afterwards so cancellation never starts a late connect.
+            # A DNS lookup cannot be interrupted, so the deadline is checked again before
+            # connecting.
             addresses = socket.getaddrinfo(address[0], address[1], 0, socket.SOCK_STREAM)
             budget.remaining()
             error = None
@@ -149,8 +149,8 @@ class DeadlineHTTPSHandler(HTTPSHandler):
     ) -> None:
         # Python 3.11 expects an integer debug level; later versions accept None.
         super().__init__(0 if debuglevel is None else debuglevel, context, check_hostname)
-        # Kept here rather than read back from CPython's private attributes.
-        # None lets http.client build its default verified context, as before.
+        # Kept here because CPython stores it in a private attribute. None lets http.client build
+        # its default verified context.
         self._tls_context = context
 
     def https_open(self, request: Request) -> HTTPResponse:

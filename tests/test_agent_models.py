@@ -86,7 +86,7 @@ def test_legacy_missing_policy_is_preserved(tmp_path):
 def test_inherit_preserves_external_agent_choices_without_version_probe(tmp_path, monkeypatch):
     config, provider = make_config(tmp_path, {"policy": "inherit"})
     monkeypatch.setattr(agent_models, "detect_version", lambda _: pytest.fail("inherit must not probe"))
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "fixture.exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "fixture.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic")
     monkeypatch.setenv("ANTHROPIC_DEFAULT_HAIKU_MODEL", "existing-fast")
     monkeypatch.setenv("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "1")
@@ -115,7 +115,7 @@ def test_non_bmp_model_is_valid_toml_in_runtime_overrides(monkeypatch):
 def test_selected_policy_is_child_only_and_keeps_auth_and_main_effort(tmp_path, monkeypatch, gateway):
     config, provider = make_config(tmp_path, {"policy": "selected"})
     monkeypatch.setattr(agent_models, "detect_version", lambda _: (0, 166, 0))
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "fixture.exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "fixture.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic-provider")
     monkeypatch.setenv("ANTHROPIC_DEFAULT_HAIKU_MODEL", "old-model")
     monkeypatch.setenv("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "1")
@@ -143,12 +143,16 @@ def test_selected_policy_is_child_only_and_keeps_auth_and_main_effort(tmp_path, 
     assert "synthetic-provider" not in " ".join(args)
 
 
-def test_explicit_policy_on_unknown_version_fails_before_launch(tmp_path, monkeypatch):
+@pytest.mark.parametrize("version", [None, (0, 165, 0)])
+def test_only_a_custom_policy_needs_a_known_version(tmp_path, monkeypatch, version):
     config, provider = make_config(tmp_path, {"policy": "selected"})
-    monkeypatch.setattr(agent_models, "detect_version", lambda _: None)
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "fixture.exe")
+    monkeypatch.setattr(agent_models, "detect_version", lambda _: version)
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "fixture.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic-provider")
-    with pytest.raises(LaunchError, match="Inherit"):
+    argv, _ = launcher.build_invocation(config, provider, "provider/selected", "high", [])
+    assert not any("default_subagent" in argument for argument in argv)
+    provider.agent_models = {"policy": "custom", "default": "provider/worker", "effort": "low"}
+    with pytest.raises(LaunchError, match="Update Codex"):
         launcher.build_invocation(config, provider, "provider/selected", "high", [])
 
 

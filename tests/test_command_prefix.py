@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from codexapter.command import command_prefix
+from codexapter.command import command_prefix, find_program
 
 COMMAND = "codex"
 PACKAGE = "@openai/codex"
@@ -123,7 +123,9 @@ def test_real_invocation_builder_preserves_model_and_prompt_without_batch_shell(
     from codexapter.config import Config, Provider
 
     shim, _root, entry, _metadata = npm_fixture(tmp_path)
-    monkeypatch.setattr(launcher.shutil, "which", lambda name: str(shim) if name == COMMAND else sys.executable)
+    monkeypatch.setattr(
+        "codexapter.command.shutil.which", lambda name: str(shim) if name == COMMAND else sys.executable
+    )
     monkeypatch.setattr(launcher, "resolve_token", lambda *args, **kwargs: "synthetic-only")
     provider = Provider("fixture", "Fixture", "https://example.invalid/v1", auth_secret_ref="fixture")
     provider.execution_mode = "gateway" if gateway else "direct"
@@ -147,7 +149,7 @@ def test_unknown_batch_shim_is_a_typed_launch_failure(tmp_path, monkeypatch):
 
     shim = tmp_path / (COMMAND + ".cmd")
     shim.write_text("@echo off\necho SHIM_EXECUTED\n", encoding="ascii")
-    monkeypatch.setattr(launcher.shutil, "which", lambda name: str(shim))
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda name: str(shim))
     with pytest.raises(LaunchError, match="Cannot safely run"):
         launcher.build_invocation(
             Config(), Provider("fixture", "Fixture", "https://example.invalid/v1"), "model", "medium", []
@@ -162,9 +164,23 @@ def test_nul_arguments_are_typed_errors_before_starting_process(tmp_path, monkey
     from codexapter.config import Config, Provider
     from codexapter.errors import LaunchError
 
-    monkeypatch.setattr(launcher.shutil, "which", lambda name: COMMAND + ".exe")
+    monkeypatch.setattr("codexapter.command.shutil.which", lambda name: COMMAND + ".exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *args, **kwargs: "synthetic-only")
     provider = Provider("fixture", "Fixture", "https://example.invalid/v1", auth_secret_ref="fixture")
     config = Config(path=tmp_path / "settings.toml", secrets={"fixture": SimpleNamespace(env_var="FIXTURE_TOKEN")})
     with pytest.raises(LaunchError, match="without NUL"):
         launcher.build_invocation(config, provider, model, "medium", extra)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows looks in the current folder")
+@pytest.mark.parametrize("installed", [True, False])
+def test_a_program_in_the_current_folder_is_never_started(tmp_path, monkeypatch, installed):
+    project, programs = tmp_path / "project", tmp_path / "programs"
+    for folder in (project, programs) if installed else (project,):
+        folder.mkdir()
+        (folder / "codex.exe").write_bytes(b"MZ")
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("PATH", str(programs))
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    found = find_program("codex")
+    assert (found or "").casefold() == (str(programs / "codex.exe").casefold() if installed else "")

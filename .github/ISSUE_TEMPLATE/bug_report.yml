@@ -16,19 +16,19 @@ body:
     id: version
     attributes:
       label: CodexApter version
-      placeholder: "e.g. 0.3.0a11, or the branch and commit"
+      placeholder: "e.g. 0.4.0, or the branch and commit"
     validations:
       required: true
   - type: input
     id: provider
     attributes:
       label: Provider, model and protocol
-      placeholder: "e.g. OpenRouter, stealth/crouton-alpha, chat"
+      placeholder: "e.g. OpenRouter, the exact model ID, API type"
   - type: input
     id: client
     attributes:
       label: Client and version
-      placeholder: "e.g. Claude Code 2.1.319, Codex CLI 0.167.0"
+      placeholder: "e.g. Codex CLI 0.180.0"
   - type: input
     id: environment
     attributes:
