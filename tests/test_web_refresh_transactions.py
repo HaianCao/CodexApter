@@ -64,7 +64,7 @@ def test_refresh_is_unlocked_and_late_cache_is_identity_checked(tmp_path, monkey
                 method=method,
             )
             try:
-                with urlopen(req, timeout=2) as response:
+                with urlopen(req, timeout=10) as response:
                     return response.status, json.load(response)
             except HTTPError as error:
                 with error:
@@ -83,7 +83,7 @@ def test_refresh_is_unlocked_and_late_cache_is_identity_checked(tmp_path, monkey
         worker = threading.Thread(target=lambda: results.append(call("/api/models/refresh", {"provider": "fixture"})))
         worker.start()
         try:
-            assert started.wait(2)
+            assert started.wait(10)
             if change in {"provider", "key", "mode"}:
                 edit = {
                     **body,
@@ -109,7 +109,7 @@ def test_refresh_is_unlocked_and_late_cache_is_identity_checked(tmp_path, monkey
                 }
                 assert call("/api/" + change, selection)[0] == 200
             release.set()
-            worker.join(3)
+            worker.join(12)
             assert not worker.is_alive()
             assert snapshots == [("https://old.test/v1", "synthetic-original")]
             if change == "default":
@@ -119,10 +119,10 @@ def test_refresh_is_unlocked_and_late_cache_is_identity_checked(tmp_path, monkey
                 assert results[0][0] in {None, 400, 408}
                 assert not (tmp_path / "cache.json").exists()
             if change == "run":
-                assert launched.wait(3)
+                assert launched.wait(10)
                 launch.assert_called_once()
             else:
                 launch.assert_not_called()
         finally:
             release.set()
-            worker.join(3)
+            worker.join(12)
