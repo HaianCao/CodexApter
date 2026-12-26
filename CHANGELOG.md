@@ -14,9 +14,13 @@ All notable changes to CodexApter are listed here. The format follows
 - A documentation site. The README is now a short overview.
 
 ### Changed
-- **New setup page.** It asks for a base URL and an API key; **More settings** holds four optional fields instead of about thirty.
+- **New setup page.** It asks for a base URL and an API key, loads the models and is ready to run. Name and API type can be changed under **More settings**; about thirty other fields are gone from the page.
 - Technical options are set in `config.toml` only. Existing values keep working.
 - **Run Codex** remembers the chosen provider, model and effort.
+- `codex-ca doctor` contacts the provider only with `--allow-live`, in Direct mode too.
+
+### Removed
+- `codex-ca migrate`, which never moved a session.
 
 ### Fixed
 
@@ -46,13 +50,14 @@ All notable changes to CodexApter are listed here. The format follows
 - Comments and other lines of `.env` are kept, linked `.env` and `config.toml` files stay links, and files saved by Windows editors with a byte order mark are read.
 - A key with a typographic quotation mark or an accented letter is refused with an explanation.
 - Providers with the ID `openai`, `ollama` or `lmstudio` no longer stop Codex from starting.
+- `codex-ca models list` lists the provider's models. It printed only the aliases in `config.toml`.
 - `-m ALIAS` works for providers other than the default.
 
 **Starting and installing**
 
 - `codex-ca exec -- review` works on translated providers, and `exec` uses the options of Codex 0.180.
 - Setup prints its address, for terminals that cannot open a browser.
-- Notes about compatibility appear once, as one line, and a new major version of Codex no longer prevents starting.
+- Notes about compatibility appear once, as one line, and a new major version of Codex no longer prevents starting. Neither does a version that cannot be read.
 - An update whose download was cut off no longer stops `codex-ca`.
 - Uninstalling on Linux and macOS no longer replaces a linked shell profile or removes lines that are not its own.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .agent_models import agent_overrides
-from .catalog import cached_model_limits
+from .catalog import cached_model_limits, cached_model_names
 from .command import command_prefix, find_program, foreground_child
 from .config import (
     Config,
@@ -58,7 +58,6 @@ def _described_models(config, provider, model, window, reasoning, prefix, token)
     if provider.client_tool_search == "function":
         return None  # That option relies on the tool search Codex offers for unknown models.
     from .auto_catalog import automatic_catalog
-    from .catalog import cached_model_limits
 
     windows = {model: window}
     agent_model = provider.agent_models.get("default")
@@ -162,8 +161,7 @@ def build_invocation(
     overrides.extend(catalog_override(catalog, model, prefix))
     window = validate_model_limits(provider.model_limits).get("context_window")
     if window is None:
-        # Not set on the provider: use the selected model's context window as
-        # the provider reports it in its model list (OpenRouter, TokenHarbor).
+        # Not set by the user: take what the provider's model list says.
         window = cached_model_limits(config, provider, model, token=token).get("context_window_tokens")
     if window is not None:
         # Codex otherwise falls back to generic metadata for unknown model IDs.
@@ -232,7 +230,6 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
             from protoverta.model_snapshot import ModelSnapshot, SnapshotModel
 
             from .agent_models import validate_agent_models
-            from .catalog import cached_model_names
 
             policy = validate_agent_models(provider.agent_models)
             identifiers = (model,) + ((policy["default"],) if policy.get("policy") == "custom" else ())

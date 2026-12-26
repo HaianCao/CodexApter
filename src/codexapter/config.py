@@ -141,7 +141,6 @@ class Defaults:
     provider: str | None = None
     model: str | None = None
     reasoning_effort: str = "medium"
-    execution_mode: str = "auto"
 
 
 @dataclass
@@ -351,14 +350,10 @@ def validate_base_url(value: str) -> str:
 
 def _load_defaults(defaults_raw: dict[str, Any]) -> Defaults:
     reasoning_effort = _reasoning_effort(defaults_raw.get("reasoning_effort", "medium"), "defaults.reasoning_effort")
-    execution_mode = _string(defaults_raw.get("execution_mode", "auto"), "defaults.execution_mode", required=True)
-    if execution_mode not in {"auto", "direct"}:
-        raise ConfigError("defaults.execution_mode must be auto or direct; gateway mode is configured per provider.")
     return Defaults(
         provider=_string(defaults_raw.get("provider"), "defaults.provider"),
         model=_string(defaults_raw.get("model"), "defaults.model"),
         reasoning_effort=reasoning_effort,
-        execution_mode=execution_mode,
     )
 
 
@@ -634,7 +629,6 @@ def save(config: Config, path: Path | None = None) -> Path:
         ("provider", config.defaults.provider),
         ("model", config.defaults.model),
         ("reasoning_effort", config.defaults.reasoning_effort),
-        ("execution_mode", config.defaults.execution_mode),
     ):
         if value:
             lines.append(f"{key} = {_quote(value)}")

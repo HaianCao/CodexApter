@@ -143,12 +143,16 @@ def test_selected_policy_is_child_only_and_keeps_auth_and_main_effort(tmp_path, 
     assert "synthetic-provider" not in " ".join(args)
 
 
-def test_explicit_policy_on_unknown_version_fails_before_launch(tmp_path, monkeypatch):
+@pytest.mark.parametrize("version", [None, (0, 165, 0)])
+def test_only_a_custom_policy_needs_a_known_version(tmp_path, monkeypatch, version):
     config, provider = make_config(tmp_path, {"policy": "selected"})
-    monkeypatch.setattr(agent_models, "detect_version", lambda _: None)
+    monkeypatch.setattr(agent_models, "detect_version", lambda _: version)
     monkeypatch.setattr("codexapter.command.shutil.which", lambda _: "fixture.exe")
     monkeypatch.setattr(launcher, "resolve_token", lambda *_: "synthetic-provider")
-    with pytest.raises(LaunchError, match="Inherit"):
+    argv, _ = launcher.build_invocation(config, provider, "provider/selected", "high", [])
+    assert not any("default_subagent" in argument for argument in argv)
+    provider.agent_models = {"policy": "custom", "default": "provider/worker", "effort": "low"}
+    with pytest.raises(LaunchError, match="Update Codex"):
         launcher.build_invocation(config, provider, "provider/selected", "high", [])
 
 

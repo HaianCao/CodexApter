@@ -97,7 +97,7 @@ def require_schema(
     """Allow verified/newer releases (newer ones warn); reject older or unknown CLIs."""
     if not schema_supported(version):
         raise exception(
-            f"{feature} requires Codex CLI {describe(MINIMUM_SCHEMA_VERSION)} or newer; found {describe(version)}. Update Codex or choose Inherit harness settings."
+            f"{feature} requires Codex CLI {describe(MINIMUM_SCHEMA_VERSION)} or newer; found {describe(version)}. Update Codex."
         )
     if version > max(VERIFIED_VERSIONS):
         warnings.warn(newer_release_note(version), RuntimeWarning, stacklevel=3)
