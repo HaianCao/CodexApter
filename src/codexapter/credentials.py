@@ -32,7 +32,10 @@ def resolve_token(config: Config, provider: Provider, *, required: bool = True) 
     # the same name; the environment remains the fallback, as in ClaudApter.
     value = read_keys(env_file_path(config)).get(reference.env_var) or os.environ.get(reference.env_var)
     if not value and required:
-        raise CredentialError(f"Missing credential '{reference.env_var}' for provider '{provider.id}'.")
+        raise CredentialError(
+            f"No API key is saved for {provider.display_name}. Run codex-ca setup and paste it, "
+            f"or set the environment variable {reference.env_var}."
+        )
     return checked_key(value) if value else value
 
 

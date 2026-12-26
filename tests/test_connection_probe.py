@@ -366,6 +366,14 @@ def test_session_report_names_what_was_left_out_and_what_to_do(tmp_path, capsys)
     assert "Daily limit reached" in printed.err and "no credit or free requests left" in printed.err
 
 
+def test_the_report_names_pictures_the_model_did_not_see(tmp_path, capsys):
+    log = RetryLog(tmp_path / "retry.log")
+    log("adapted: the provider fails on pictures and files at the moment; left out for 10 minutes")
+    show_report(log)
+    printed = capsys.readouterr().err
+    assert "the model answered without seeing it" in printed and "optional features" not in printed
+
+
 @pytest.mark.parametrize("answer", [http.client.BadStatusLine("x"), http.client.IncompleteRead(b"")])
 def test_an_unreadable_answer_counts_as_unreachable(answer):
     def opener(request, timeout):

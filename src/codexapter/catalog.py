@@ -313,13 +313,13 @@ def _direct_models(
                 raw = response.read(8_000_001)
                 active_budget.remaining()
                 if len(raw) > 8_000_000:
-                    raise DiscoveryError("Model discovery response is too large (limit: 8 MB).")
+                    raise DiscoveryError("The provider's model list is too large. Enter the model ID yourself.")
                 payload = _decode_json(raw)
     except (OSError, ValueError, RecursionError, HTTPException):
         raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}") from None
     data = payload.get("data") if isinstance(payload, dict) else payload
     if not isinstance(data, list):
-        raise DiscoveryError("Model discovery response does not contain a 'data' list.")
+        raise DiscoveryError(f"{provider.display_name}: {UNREADABLE_MODEL_LIST}")
     models = sorted(
         {
             item["id"].strip()
@@ -365,7 +365,7 @@ def fetch_models(
     token=_UNSET,
 ) -> list[str]:
     if not provider.discovery.enabled:
-        raise DiscoveryError(f"Provider '{provider.id}' does not expose model discovery.")
+        raise DiscoveryError("The model list is turned off for this provider. Enter the model ID yourself.")
     if provider.discovery.response_format != "openai_models_list":
         raise DiscoveryError(f"Unsupported model discovery format '{provider.discovery.response_format}'.")
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
@@ -387,7 +387,7 @@ def fetch_models(
 
     models, info = _read_models(headers, read, DiscoveryError)
     if not models:
-        raise DiscoveryError("Model discovery returned no usable model IDs.")
+        raise DiscoveryError("The provider's model list is empty. Enter the model ID yourself.")
     entry: dict[str, Any] = {"identity": identity, "fetched_at": time.time(), "models": models}
     if info:
         entry["model_info"] = info

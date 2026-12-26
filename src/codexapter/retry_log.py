@@ -31,6 +31,12 @@ _ADVICE = {
 }
 
 
+_NO_PICTURES = (
+    "The provider could not read a picture or file, so the model answered without seeing it. "
+    "Send it again later, or choose a model that reads pictures."
+)
+
+
 class RetryLog:
     """Append-only decision log, rotated to ``.1`` past ``LOG_LIMIT_BYTES``."""
 
@@ -39,6 +45,7 @@ class RetryLog:
         self._lock = threading.Lock()
         self._left_out: list[str] = []
         self._adapted = False
+        self._pictures: str | None = None
         self._failures = 0
         self._last_failure = ""
 
@@ -47,8 +54,10 @@ class RetryLog:
         lines = []
         if self._left_out:
             lines.append(f"This provider does not support: {', '.join(self._left_out)}. The session continued without.")
-        elif self._adapted:
+        elif self._adapted and self._pictures is None:
             lines.append("This provider refused some optional features. The session continued without them.")
+        if self._pictures is not None:
+            lines.append(self._pictures)
         if self._failures:
             count = "1 request" if self._failures == 1 else f"{self._failures} requests"
             kind = self._last_failure.split(" ", 1)[0]
@@ -62,7 +71,9 @@ class RetryLog:
     def _remember(self, message: str) -> None:
         if message.startswith("adapted: "):
             self._adapted = True
-            if found := re.search(r"does not accept (.+); left out", message):
+            if "pictures and files" in message:
+                self._pictures = _NO_PICTURES
+            elif found := re.search(r"does not accept (.+); left out", message):
                 self._left_out.append(found[1])
         elif found := re.search(r"(?:not retried|gave up after \d+ retries): (.+)", message):
             self._failures += 1

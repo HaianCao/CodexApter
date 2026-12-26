@@ -288,7 +288,9 @@ class Config:
             raise ConfigError("No default provider. Run 'codex-ca setup'.")
         selected = self.providers.get(requested_provider)
         if not selected:
-            raise ConfigError(f"Unknown provider '{requested_provider}'.")
+            raise ConfigError(
+                f"There is no provider '{requested_provider}'. Run codex-ca providers list to see their names."
+            )
         resolved_model = requested_model or selected.default_model
         if not resolved_model:
             raise ConfigError(f"No model selected for {selected.display_name}. Add -m MODEL or run 'codex-ca setup'.")
@@ -484,7 +486,7 @@ def load(path: Path | None = None, *, allow_legacy_protocols: bool = False) -> C
         # Editors on Windows may put a byte order mark in front.
         raw = tomllib.loads(source.read_text(encoding="utf-8-sig"))
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"Invalid TOML in {source}: {exc}") from exc
+        raise ConfigError(f"Cannot read the settings in {source}: {exc}") from exc
     except UnicodeError as exc:
         raise ConfigError(f"{source} is not UTF-8 text. Save it as UTF-8 in your editor.") from exc
     except OSError as exc:

@@ -201,3 +201,10 @@ def test_only_plain_settings_are_on_the_page():
     ]
     assert not re.findall(r"__[A-Z]+__", _HTML.replace("__SESSION_TOKEN__", ""))
     assert _APP["command"] in _HTML
+
+
+def test_a_page_whose_setup_has_stopped_says_how_to_start_it():
+    drive(r"""
+fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+await assert.rejects(api('/api/config'), new RegExp(`no longer running.*${APP.command} setup`));
+""")

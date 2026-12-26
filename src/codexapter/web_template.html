@@ -152,7 +152,8 @@
     const state = {config: {providers: [], defaults: {}}, models: [], generation: 0, editing: null, nameTouched: false, saving: false};
 
     async function api(path, method = 'GET', body) {
-      const response = await fetch(path, {method, headers: {[APP.header]: SESSION_TOKEN, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body), cache: 'no-store'});
+      const stopped = () => { throw new Error(`Setup is no longer running. Start it again in a terminal: ${APP.command} setup`); };
+      const response = await fetch(path, {method, headers: {[APP.header]: SESSION_TOKEN, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body), cache: 'no-store'}).catch(stopped);
       let data = {};
       try { data = await response.json(); } catch {}
       if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
