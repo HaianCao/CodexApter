@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from http.client import RemoteDisconnected
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -54,6 +55,13 @@ class DiagnosticsTests(unittest.TestCase):
         with patch("codexapter.diagnostics._open", side_effect=error):
             result = probe_responses(Config(providers={"demo": provider}), provider, "model")
         self.assertEqual(result, "FAIL: HTTP 404 from /responses.")
+
+    def test_probe_reports_a_dropped_connection(self):
+        provider = Provider("demo", "Demo", "https://example.test/v1")
+        for error in (ConnectionResetError(), RemoteDisconnected("gone"), TimeoutError()):
+            with patch("codexapter.diagnostics._open", side_effect=error):
+                result = probe_responses(Config(providers={"demo": provider}), provider, "model")
+            self.assertEqual(result, f"FAIL: {type(error).__name__}.")
 
 
 if __name__ == "__main__":

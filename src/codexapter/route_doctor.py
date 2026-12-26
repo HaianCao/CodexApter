@@ -9,7 +9,7 @@ from .launcher import _gateway
 
 def route_doctor(config, provider, model, *, allow_live=False, checks=None, report=None):
     if provider.execution_mode != "gateway":
-        raise LaunchError("Route checks require gateway mode; native doctor remains available without --check.")
+        raise LaunchError("--check and --report need a provider in gateway mode.")
     try:
         from protoverta.certification import CASES, check_route, evidence_report
 
