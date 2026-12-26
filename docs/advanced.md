@@ -70,7 +70,7 @@ Unsupported requests fail with a clear error instead of being silently changed. 
 
 ### Model limits
 
-Codex is given the model's context window (`model_context_window`) so auto-compaction matches the real model. It comes from the provider's model list when it reports one. A value set under **More settings** always wins.
+Codex is given the model's context window (`model_context_window`) so auto-compaction matches the real model. It comes from the provider's model list when it reports one. A value in [`model_limits`](config-file.md#example) always wins.
 
 ### What adaptation leaves out
 

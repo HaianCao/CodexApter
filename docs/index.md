@@ -132,10 +132,10 @@ Keys are stored on your computer; the setup page and gateway listen on `127.0.0.
 
 :::{grid-item-card} {octicon}`tools` Fine control when needed
 :class-card: la-card
-:link: settings
+:link: config-file
 :link-type: doc
 
-A few optional settings on the page, and many more in the configuration file.
+Every option for your own providers, retries and limits, in one TOML file.
 :::
 ::::
 
@@ -163,7 +163,6 @@ troubleshooting
 :hidden:
 :caption: Reference
 
-settings
 config-file
 advanced
 security

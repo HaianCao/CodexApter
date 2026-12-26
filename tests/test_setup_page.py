@@ -80,7 +80,7 @@ $('baseUrl').value = ' https://api.openrouter.ai/api/v1 '; $('baseUrl').fire('in
 assert.equal($('displayName').value, 'OpenRouter');
 $('apiKey').value = 'Bearer fake-key';
 await $('providerForm').fire('submit');
-assert.deepEqual(sent[0], ['/api/provider', {id: 'openrouter', display_name: 'OpenRouter', base_url: 'https://api.openrouter.ai/api/v1', api_key: 'fake-key', protocol: 'auto', auth_mode: 'auto', agent_models: {policy: 'selected'}, model_limits: {}}]);
+assert.deepEqual(sent[0], ['/api/provider', {id: 'openrouter', display_name: 'OpenRouter', base_url: 'https://api.openrouter.ai/api/v1', api_key: 'fake-key', protocol: 'auto', auth_mode: 'auto'}]);
 assert.equal($('apiKey').value, '');
 """)
 
@@ -117,10 +117,10 @@ const p = {id: 'one', display_name: 'One', base_url: 'https://one.test/v1', prot
   agent_models: {policy: 'inherit'}, model_limits: {context_window: 1000, max_output_tokens: 50}, gateway_runtime: {retry_attempts: 2}, gateway_limits: {}};
 await open({providers: [p], defaults: {}});
 $('editBtn').fire('click');
-assert.match($('keptHint').textContent, /kept: gateway_runtime\.$/);
+assert.match($('keptHint').textContent, /kept: gateway_runtime, model_limits, agent_models\.$/);
 $('displayName').value = 'Renamed';
 await $('providerForm').fire('submit');
-assert.deepEqual(sent[0][1], {id: 'one', display_name: 'Renamed', base_url: p.base_url, api_key: '', protocol: APP.native, model_limits: p.model_limits});
+assert.deepEqual(sent[0][1], {id: 'one', display_name: 'Renamed', base_url: p.base_url, api_key: '', protocol: APP.native});
 // A new address is checked again from the start.
 sent = []; $('editBtn').fire('click'); $('baseUrl').value = 'https://two.test/v1';
 await $('providerForm').fire('submit');
@@ -128,14 +128,22 @@ assert.equal(sent[0][1].auth_mode, 'auto'); assert.equal(sent[0][1].execution_mo
 """)
 
 
-def test_subagent_model_keeps_other_agent_choices():
+def test_defaults_are_not_listed_as_kept_settings():
     drive(r"""
-const p = {id: 'one', base_url: 'https://one.test', protocol: APP.native, agent_models: {policy: 'custom', default: 'small', extra: 'x', effort: 'low'}};
-await open({providers: [p], defaults: {}});
-const save = async value => { sent = []; $('editBtn').fire('click'); $('subagentModel').value = value; await $('providerForm').fire('submit'); return sent[0][1].agent_models; };
-assert.equal(await save('small'), undefined);
-assert.deepEqual(await save('tiny'), {...p.agent_models, default: 'tiny'});
-assert.deepEqual(await save(''), {policy: 'selected'});
+await open({providers: [{id: 'one', agent_models: {policy: 'selected'}, model_limits: {}}], defaults: {}});
+$('editBtn').fire('click');
+assert.equal($('keptHint').textContent, '');
+""")
+
+
+def test_models_that_cannot_chat_go_last_and_a_single_model_is_chosen():
+    drive(r"""
+await open({providers: [{id: 'one'}], defaults: {}});
+showList({models: ['a-embedding-1', 'b-coder', 'c-tts', 'd-vision', 'imagine-5']});
+assert.deepEqual(rows(), ['b-coder', 'd-vision', 'imagine-5', 'a-embedding-1', 'c-tts']);
+assert.equal($('modelInput').value, '');
+showList({models: ['only']});
+assert.equal($('modelInput').value, 'only');
 """)
 
 
@@ -180,7 +188,7 @@ for (const protocol of ['responses', 'chat', 'messages']) for (const policy of [
   await open({providers: [{id: 'x', protocol, upstream_reasoning: policy}], defaults: {[APP.effortKey]: saved}});
   const off = policy !== 'auto', limited = protocol !== APP.native && ['xhigh', 'max'].includes(saved);
   assert.equal($('effort').value, off || saved === 'invalid' ? APP.effortDefault : limited ? 'high' : saved);
-  assert.equal($('effort').disabled, off);
+  assert.equal($('effort').disabled, off); assert.equal($('effortNow').textContent, off ? 'off' : EFFORTS[$('effort').value]);
 }
 """)
 
@@ -189,7 +197,7 @@ def test_only_plain_settings_are_on_the_page():
     fields = re.findall(r'<(?:input|select)\s[^>]*id="([^"]+)"', _HTML)
     assert fields == [
         *("providerSelect", "baseUrl", "apiKey", "displayName", "protocol"),
-        *("subagentModel", "contextWindow", "maxOutput", "modelInput", "effort"),
+        *("modelInput", "effort"),
     ]
     assert not re.findall(r"__[A-Z]+__", _HTML.replace("__SESSION_TOKEN__", ""))
     assert _APP["command"] in _HTML

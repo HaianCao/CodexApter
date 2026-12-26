@@ -80,7 +80,6 @@ codex-ca models list -p PROVIDER
 |---|---|
 | [Setup page](https://haiancao.github.io/CodexApter/setup-page.html) | Every field, model and effort |
 | [Providers](https://haiancao.github.io/CodexApter/providers.html) | Base URLs of well-known providers, choosing a model |
-| [Optional settings](https://haiancao.github.io/CodexApter/settings.html) | Everything under **More settings** |
 | [Commands](https://haiancao.github.io/CodexApter/commands.html) | All `codex-ca` commands and `doctor` checks |
 | [How it connects](https://haiancao.github.io/CodexApter/connections.html) | What setup does for you, what is adapted automatically |
 | [Automatic retry](https://haiancao.github.io/CodexApter/retries.html) | What is retried and how to change it |

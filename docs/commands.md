@@ -10,10 +10,9 @@
 | `codex-ca exec [-p ID] [-m MODEL] -- "PROMPT"` | Run `codex exec` non-interactively. |
 | `codex-ca resume [-p ID] [-m MODEL] -- --last` | Resume a Codex session (arguments go to `codex resume`). |
 | `codex-ca providers list` | List saved providers. |
-| `codex-ca models list -p ID` | List the provider's models. |
+| `codex-ca models list [-p ID]` | List the provider's models and your aliases. |
 | `codex-ca config validate` | Check the configuration file. |
 | `codex-ca doctor -p ID -m MODEL` | Check a provider and model; see below. |
-| `codex-ca migrate --from SESSION_ID [--scope recent\|all\|summary] -p ID -m MODEL` | Plan moving a session to another provider. |
 | `codex-ca --config PATH ...` | Use another configuration file. |
 
 Everything after `--` is passed to Codex unchanged, for example:

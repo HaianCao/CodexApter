@@ -42,7 +42,7 @@ Common provider keys:
 | `protocol` | `responses`, `chat` or `messages`. |
 | `execution_mode` | `gateway` or `direct` ([Connections](connections.md)). |
 | `auth_mode` | `bearer` or `api_key` (`x-api-key` header, gateway only). Setup's *Automatic* choice is saved as one of these. |
-| `model_limits` | Context window for the model. |
+| `model_limits` | Context window for the model, when the provider reports none or a wrong one: `{ context_window = 131072 }`. |
 
 ## Advanced provider settings
 

@@ -45,7 +45,7 @@ from .settings_store import SettingsGuard, atomic_bytes
 from .web_http import SettingsHandler, SetupHTTPServer, render_page
 
 #: How the shared page differs between the two launchers.
-_APP = {
+_APP: dict[str, object] = {
     "command": "codex-ca",
     "header": "X-Codex-Apter-Token",
     "themeKey": "codex-ca-theme",
@@ -54,9 +54,6 @@ _APP = {
     "effortDefault": "medium",
     "effortKey": "reasoning_effort",
     "choiceKey": "reasoning",
-    "maxOutput": False,
-    "subagentEffort": True,
-    "subagentsNeedNative": True,
 }
 _HTML = render_page(Path(__file__).with_name("web_template.html"), "CodexApter", "Codex", _APP)
 

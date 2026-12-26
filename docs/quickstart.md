@@ -53,6 +53,6 @@ Your browser opens the setup page. In **1. Provider**:
 
 ## 3. Pick a model and run
 
-In **2. Model**, start typing to search the provider's models (or type the exact model ID), choose the reasoning effort, then select **Run Codex**. The page closes and Codex starts in the terminal.
+In **2. Model**, start typing to search the provider's models (or type the exact model ID), select one, then select **Run Codex**. The page closes and Codex starts in the terminal.
 
 Your choice is remembered: next time just run `codex-ca` in any project folder. Run `codex-ca setup` to change it.

@@ -45,14 +45,12 @@
     .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
     .field { display: block; min-width: 0; margin: 0 0 16px; }
     .label { display: block; margin-bottom: 6px; color: var(--soft); font-size: 14px; font-weight: 600; }
-    .label small { color: var(--muted); font-size: 13px; font-weight: 400; }
     .hint { display: block; margin: 6px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
     .hint:empty { display: none; }
     input, select { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--input); }
     input::placeholder { color: var(--muted); }
     input:focus, select:focus { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); outline-offset: 0; }
     :disabled { opacity: .55; cursor: not-allowed; }
-    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     .btn { min-height: 40px; padding: 8px 15px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--raised); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
     .btn:hover:enabled { border-color: var(--accent); }
     .btn.primary { border-color: var(--button); background: var(--button); color: var(--button-text); }
@@ -67,6 +65,7 @@
     .form { padding-top: 4px; }
     .picker:not([hidden]) ~ .form { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
     details { margin-bottom: 18px; }
+    #effortBox { margin-top: 18px; }
     summary { width: fit-content; color: var(--soft); font-size: 14px; font-weight: 600; cursor: pointer; }
     details[open] > summary { margin-bottom: 14px; }
     .message { margin: 14px 0 0; padding: 10px 13px; border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: 8px; background: var(--raised); font-size: 14px; overflow-wrap: anywhere; }
@@ -89,7 +88,6 @@
       .panel { padding: 16px; }
       .picker { flex-wrap: wrap; }
       .picker select { flex-basis: 100%; }
-      .row { grid-template-columns: 1fr; gap: 0; }
       .run-actions .btn { flex: 1; }
     }
   </style>
@@ -120,11 +118,6 @@
         <details id="moreSettings"><summary>More settings</summary>
           <label class="field"><span class="label">Name</span><input id="displayName" autocomplete="off" maxlength="60" placeholder="Taken from the address"><span id="nameHint" class="hint"></span></label>
           <label class="field"><span class="label">API type</span><select id="protocol"><option value="auto">Automatic (recommended)</option><option value="responses">OpenAI Responses</option><option value="chat">OpenAI Chat Completions</option><option value="messages">Anthropic Messages</option></select><span class="hint">Automatic asks the provider what it supports.</span></label>
-          <label id="subagentField" class="field"><span class="label">Subagent model</span><input id="subagentModel" autocomplete="off" spellcheck="false" placeholder="Same as the main model"><span id="subagentHint" class="hint"></span></label>
-          <div class="row">
-            <label class="field"><span class="label">Context window <small>(tokens)</small></span><input id="contextWindow" type="number" min="1" step="1" placeholder="Automatic"></label>
-            <label id="maxOutputField" class="field"><span class="label">Longest answer <small>(tokens)</small></span><input id="maxOutput" type="number" min="1" step="1" placeholder="Automatic"></label>
-          </div>
           <p id="keptHint" class="hint"></p>
         </details>
         <div class="actions"><button id="saveProvider" class="btn primary" type="submit">Save provider</button><button id="cancelEdit" class="btn" type="button">Cancel</button></div>
@@ -133,12 +126,12 @@
     </section>
 
     <section class="panel" id="modelPanel" aria-labelledby="modelTitle" hidden>
-      <div class="panel-head"><h2 id="modelTitle">2. Model</h2><button id="refreshBtn" class="btn" type="button">Refresh list</button></div>
+      <div class="panel-head"><h2 id="modelTitle">2. Model</h2></div>
       <input id="modelInput" aria-label="Model" placeholder="Search, or type a model ID" autocomplete="off" spellcheck="false" aria-controls="modelList">
       <div id="modelList" class="models" role="listbox" aria-label="Models"></div>
       <p id="catalogHint" class="hint" role="status"></p>
       <p id="modelStatus" class="hint"></p>
-      <label class="field" style="margin-top:18px"><span class="label">Reasoning effort</span><select id="effort"></select><span id="effortHint" class="hint"></span></label>
+      <details id="effortBox"><summary>Reasoning effort: <span id="effortNow"></span></summary><div class="field"><select id="effort" aria-label="Reasoning effort"></select><span id="effortHint" class="hint"></span></div></details>
       <div class="actions run-actions"><button id="runBtn" class="btn primary" type="button">Run __CLI__</button><button id="saveDefault" class="btn" type="button">Save without running</button></div>
       <p id="modelMessage" class="message" role="status"></p>
       <details id="diagnostics" style="margin:18px 0 0" hidden><summary>Recorded sessions</summary><pre id="diagnosticOutput"></pre></details>
@@ -155,7 +148,7 @@
     const PROTOCOLS = {responses: 'OpenAI Responses', chat: 'OpenAI Chat Completions', messages: 'Anthropic Messages'};
     const EFFORTS = {default: 'Model default', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum'};
     // Settings of config.toml that the page does not show but keeps.
-    const FILE_SETTINGS = ['gateway_limits', 'gateway_runtime', 'capabilities_file', 'require_verified_capabilities', 'public_reasoning', 'messages_system_models'];
+    const FILE_SETTINGS = ['gateway_limits', 'gateway_runtime', 'capabilities_file', 'require_verified_capabilities', 'public_reasoning', 'messages_system_models', 'model_limits', 'agent_models'];
     const state = {config: {providers: [], defaults: {}}, models: [], generation: 0, editing: null, nameTouched: false, saving: false};
 
     async function api(path, method = 'GET', body) {
@@ -191,7 +184,6 @@
       for (const id of ['picker', 'modelPanel', 'addBtn', 'editorTitle', 'cancelEdit']) $(id).hidden = none;
       $('providerMeta').textContent = p ? [p.base_url, PROTOCOLS[p.protocol], p.execution_mode === 'direct' ? 'direct connection' : '', p.has_key ? '' : 'API key missing: select Edit'].filter(Boolean).join(' · ') : '';
       for (const id of ['providerSelect', 'addBtn', 'editBtn', 'deleteBtn', 'modelInput', 'saveDefault', 'runBtn', 'saveProvider']) $(id).disabled = state.saving;
-      $('refreshBtn').disabled = state.saving || !p || p.discovery?.enabled === false;
       showEffort(p);
       const recorded = !!p?.gateway_runtime?.diagnostics_dir;
       $('diagnostics').hidden = !recorded;
@@ -204,6 +196,7 @@
       if (select.selectedOptions[0]?.disabled) select.value = 'high';
       if (!select.value || off) select.value = APP.effortDefault;
       select.disabled = off || state.saving;
+      $('effortNow').textContent = off ? 'off' : EFFORTS[select.value];
       $('effortHint').textContent = off ? 'Reasoning is turned off for this provider in config.toml.' : 'Higher is slower but more careful. Some models ignore it.';
     }
     async function providerChanged() {
@@ -238,7 +231,6 @@
       return n === 1 ? {id: base, name} : {id: `${base}_${n}`, name: `${name} ${n}`};
     }
     function openForm(p) {
-      const agents = p?.agent_models || {policy: 'selected'}, limits = p?.model_limits || {};
       state.editing = p;
       state.nameTouched = !!p;
       say('providerMessage', '');
@@ -249,14 +241,9 @@
       $('displayName').value = p?.display_name || '';
       $('nameHint').textContent = p ? `In commands: ${APP.command} run -p ${p.id}` : '';
       $('protocol').value = p?.protocol || 'auto';
-      $('subagentModel').value = agents.default || '';
-      $('subagentHint').textContent = agents.policy === 'inherit' ? 'Set to your own CLI settings in config.toml.' : 'A smaller model here can save time and credit.';
-      $('contextWindow').value = limits.context_window ?? '';
-      $('maxOutput').value = limits.max_output_tokens ?? '';
-      const kept = p ? FILE_SETTINGS.filter(key => p[key] && (typeof p[key] !== 'object' || Object.keys(p[key]).length)) : [];
+      const kept = p ? FILE_SETTINGS.filter(key => p[key] && (typeof p[key] !== 'object' || Object.keys(p[key]).length) && p[key].policy !== 'selected') : [];
       $('keptHint').textContent = kept.length ? `Also set in config.toml, and kept: ${kept.join(', ')}.` : '';
       $('moreSettings').open = false;
-      protocolChanged();
       $('providerForm').hidden = false;
       $('baseUrl').focus();
     }
@@ -269,10 +256,6 @@
       closeForm();
       (selectedProvider() ? $('editBtn') : $('addBtn')).focus();
     }
-    function protocolChanged() {
-      // Codex offers subagents only on its own API.
-      $('subagentField').hidden = APP.subagentsNeedNative && $('protocol').value !== APP.native;
-    }
     function formData() {
       const p = state.editing, name = $('displayName').value.trim() || nameFromAddress($('baseUrl').value) || 'Provider';
       const identity = p ? {id: p.id, name} : identityFor(name);
@@ -280,12 +263,6 @@
       // Check the connection again only when something about it changed.
       if (!p || data.api_key || data.base_url !== p.base_url || data.protocol !== p.protocol) data.auth_mode = 'auto';
       if (p && (data.base_url !== p.base_url || data.protocol !== p.protocol)) data.execution_mode = 'gateway';
-      const agents = p?.agent_models || {policy: 'selected'}, subagent = $('subagentModel').value.trim();
-      if (subagent !== (agents.default || '')) data.agent_models = subagent ? {...(agents.policy === 'custom' ? agents : {}), policy: 'custom', default: subagent, ...(APP.subagentEffort ? {effort: agents.effort || $('effort').value} : {})} : {policy: 'selected'};
-      else if (!p) data.agent_models = {policy: 'selected'};
-      data.model_limits = {};
-      if ($('contextWindow').value) data.model_limits.context_window = Number($('contextWindow').value);
-      if ($('maxOutput').value) data.model_limits.max_output_tokens = Number($('maxOutput').value);
       return data;
     }
     async function saveProvider(event) {
@@ -338,31 +315,31 @@
       try {
         const data = await api('/api/models?provider=' + encodeURIComponent(p.id));
         if (!current()) return;
-        state.models = normalizeModels(data);
-        renderModels();
+        showList(data);
       } catch {}
       if (current() && p.has_key && p.discovery?.enabled !== false) await refreshModels();
     }
     async function refreshModels() {
       const p = selectedProvider();
       if (!p) return;
-      const generation = ++state.generation, button = $('refreshBtn');
+      const generation = ++state.generation;
       const current = () => generation === state.generation && selectedProvider()?.id === p.id;
-      button.disabled = true;
-      button.textContent = 'Loading…';
+      $('catalogHint').textContent = 'Loading the model list…';
       try {
         const data = await api('/api/models/refresh', 'POST', {provider: p.id});
         if (!current()) return;
-        state.models = normalizeModels(data);
-        renderModels();
+        showList(data);
       } catch (error) {
         if (current()) $('catalogHint').textContent = error.message;
-      } finally {
-        if (current()) {
-          button.disabled = false;
-          button.textContent = 'Refresh list';
-        }
       }
+    }
+    // Embedding, speech and picture models cannot run a coding agent; they go last.
+    const NOT_FOR_CHAT = /(^|[^a-z])(embed\w*|rerank\w*|tts|asr|whisper|speech|transcribe|moderation|image|video|ocr)([^a-z]|$)/i;
+    const byUse = models => [...models.filter(m => !NOT_FOR_CHAT.test(m.id)), ...models.filter(m => NOT_FOR_CHAT.test(m.id))];
+    function showList(data) {
+      state.models = byUse(normalizeModels(data));
+      if (state.models.length === 1 && !$('modelInput').value) $('modelInput').value = state.models[0].id;
+      renderModels();
     }
     const shortSize = tokens => tokens >= 1e6 ? `${+(tokens / 1e6).toFixed(1)}M` : `${Math.round(tokens / 1000)}K`;
     function renderModels() {
@@ -444,7 +421,6 @@
     try { theme = localStorage.getItem(APP.themeKey); } catch {}
     applyTheme(theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
     $('effort').replaceChildren(...APP.efforts.map(value => new Option(EFFORTS[value], value)));
-    $('maxOutputField').hidden = !APP.maxOutput;
     $('themeToggle').addEventListener('click', () => {
       const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       applyTheme(next);
@@ -456,11 +432,10 @@
     $('deleteBtn').addEventListener('click', deleteProvider);
     $('cancelEdit').addEventListener('click', cancelEdit);
     $('providerForm').addEventListener('submit', saveProvider);
-    $('protocol').addEventListener('change', protocolChanged);
     $('displayName').addEventListener('input', () => { state.nameTouched = true; });
     $('baseUrl').addEventListener('input', () => { if (!state.nameTouched) $('displayName').value = nameFromAddress($('baseUrl').value); });
     $('modelInput').addEventListener('input', renderModels);
-    $('refreshBtn').addEventListener('click', refreshModels);
+    $('effort').addEventListener('change', () => showEffort(selectedProvider()));
     $('saveDefault').addEventListener('click', saveDefault);
     $('runBtn').addEventListener('click', run);
     $('diagnostics').addEventListener('toggle', showDiagnostics);
