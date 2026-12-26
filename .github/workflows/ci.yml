@@ -4,12 +4,14 @@ on:
   push:
   pull_request:
   workflow_call:
+  workflow_dispatch:  # Started by hand: runs the macOS tests only.
 
 permissions:
   contents: read
 
 jobs:
   workflow-lint:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -21,6 +23,7 @@ jobs:
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
 
   test-windows:
+    if: github.event_name != 'workflow_dispatch'
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -117,7 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]  # macos-latest is paused.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-latest"]' || '["ubuntu-latest"]') }}
         python-version: ['3.11', '3.13']
     runs-on: ${{ matrix.os }}
     steps:
