@@ -1,6 +1,8 @@
 param([switch]$SkipCodexInstall, [switch]$NonInteractive, [switch]$WithGateway, [string]$ProtovertaWheel, [switch]$NoPathChanges, [string]$SourceBranch = 'main')
 $adapterVersion = '0.4.0'
 $ErrorActionPreference = 'Stop'
+$previousProgress = $ProgressPreference
+$ProgressPreference = 'SilentlyContinue'  # The progress bar slows downloads and clutters updates.
 $sourceTempRoot = $null
 $wheelTempRoot = $null
 $installLock = $null
@@ -225,6 +227,7 @@ catch {
     exit 1
 }
 finally {
+    $ProgressPreference = $previousProgress
     if ($installLock) { $installLock.Dispose() }
     if ($wheelTempRoot -and (Test-Path -LiteralPath $wheelTempRoot)) { Remove-Item -LiteralPath $wheelTempRoot -Recurse -Force -ErrorAction SilentlyContinue }
     if ($sourceTempRoot) {
