@@ -1,5 +1,5 @@
 param([switch]$SkipCodexInstall, [switch]$NonInteractive, [switch]$WithGateway, [string]$ProtovertaWheel, [switch]$NoPathChanges, [string]$SourceBranch = 'main')
-$adapterVersion = '0.3.1'
+$adapterVersion = '0.4.0'
 $ErrorActionPreference = 'Stop'
 $sourceTempRoot = $null
 $wheelTempRoot = $null
@@ -160,8 +160,8 @@ try {
     $installTarget = $repoRoot
     # The local Protoverta gateway is part of every install. -WithGateway is
     # still accepted from older commands and changes nothing.
-    $protovertaVersion = '0.4.0'
-    $protovertaSha256 = '14aba71545b4689c10823fa5b6cde75f2af08d744c6942687a26f447c69ac5cd'
+    $protovertaVersion = '0.5.0'
+    $protovertaSha256 = '779e13baf2ecf8ef8afc28df6d180cd66fe767eabd0294f540b100e555b851bf'
     if ($ProtovertaWheel) {
         if (-not (Test-Path -LiteralPath $ProtovertaWheel -PathType Leaf) -or [IO.Path]::GetExtension($ProtovertaWheel) -ne '.whl') {
             throw 'ProtovertaWheel must point to a local Protoverta wheel file.'

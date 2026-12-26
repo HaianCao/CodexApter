@@ -16,7 +16,7 @@ body:
     id: version
     attributes:
       label: CodexApter version
-      placeholder: "e.g. 0.3.1, or the branch and commit"
+      placeholder: "e.g. 0.4.0, or the branch and commit"
     validations:
       required: true
   - type: input
