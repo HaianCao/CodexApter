@@ -1,5 +1,6 @@
 """Loopback-only tests for the direct-mode retry relay and [retry] config."""
 
+import http.client
 import json
 import tempfile
 import threading
@@ -10,6 +11,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from protoverta.error_classes import RetryPolicy
 
@@ -148,6 +150,35 @@ class RelayTests(unittest.TestCase):
         self.assertEqual((response["id"], response["status"]), ("r", "completed"))
         self.assertEqual(response["usage"]["total_tokens"], 8)
         self.assertEqual(response["usage"]["input_tokens_details"], {"cached_tokens": 0})
+
+    def test_a_request_sent_in_chunks_arrives_whole(self):
+        upstream = Upstream((200, "text/event-stream", OK_STREAM))
+        relay = self.relay(upstream)
+        connection = http.client.HTTPConnection("127.0.0.1", urlsplit(relay).port, timeout=10)
+        self.addCleanup(connection.close)
+        path = urlsplit(relay).path + "/responses"
+        pieces = [b'{"model":"m",', b'"stream":true}']
+        connection.request("POST", path, iter(pieces), {"Transfer-Encoding": "chunked"}, encode_chunked=True)
+        self.assertEqual(connection.getresponse().read(), OK_STREAM)
+        self.assertEqual(len(upstream.requests), 1)
+
+    def test_a_cli_that_gives_up_ends_the_retries(self):
+        upstream = Upstream((503, "application/json", b'{"error":{"message":"overloaded"}}'))
+        relay = self.relay(upstream, delay_seconds=30)
+        connection = http.client.HTTPConnection("127.0.0.1", urlsplit(relay).port, timeout=10)
+        connection.request("POST", urlsplit(relay).path + "/responses", b'{"model":"m","stream":true}')
+        deadline = time.monotonic() + 5
+        while "retry 1" not in self.log() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        connection.close()
+        while "cancelled" not in self.log() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIn("the CLI cancelled the request", self.log())
+        self.assertEqual(len(upstream.requests), 1)
+
+    def test_the_blank_line_after_the_last_event_may_be_missing(self):
+        upstream = Upstream((200, "text/event-stream", OK_STREAM[:-1]))
+        self.assertEqual(call(self.relay(upstream), WATCHED)[1], OK_STREAM)
 
     def test_azure_backend_mismatch_and_no_channel_are_retried(self):
         upstream = Upstream(

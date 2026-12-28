@@ -195,3 +195,49 @@ def test_the_version_comes_only_from_the_expected_redirect(monkeypatch, status, 
         server.shutdown()
         server.server_close()
     assert seen["User-Agent"] == f"DemoApter/{updates.__version__}"
+
+
+class _Response:
+    def __init__(self, content):
+        self.content = content
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, size):
+        return self.content[:size]
+
+
+@pytest.mark.parametrize("system", ["nt", "posix"])
+def test_the_installer_of_the_release_itself_is_downloaded(tmp_path, monkeypatch, system):
+    asked = []
+
+    class Opener:
+        def open(self, request, timeout):
+            asked.append(request.full_url)
+            return _Response(b"script")
+
+    monkeypatch.setattr(updates, "build_opener", lambda *_: Opener())
+    # Only this module sees the other system; pathlib would refuse to work.
+    monkeypatch.setattr(updates, "os", SimpleNamespace(name=system, environ={"SystemRoot": str(tmp_path)}))
+    command = updates._download_installer(APP, "1.2.3", tmp_path)
+    script = "install.ps1" if system == "nt" else "install.sh"
+    assert asked == [f"https://raw.githubusercontent.com/HaianCao/DemoApter/v1.2.3/scripts/{script}"]
+    assert (tmp_path / script).read_bytes() == b"script"
+    assert str(tmp_path / script) in command
+    assert command[0].endswith("powershell.exe" if system == "nt" else "bash")
+    assert {"-NoPathChanges", "--no-path-changes"} & set(command)
+
+
+def test_an_oversized_installer_is_refused(tmp_path, monkeypatch):
+    class Opener:
+        def open(self, request, timeout):
+            return _Response(b"x" * (updates.MAX_SCRIPT_BYTES + 1))
+
+    monkeypatch.setattr(updates, "build_opener", lambda *_: Opener())
+    with pytest.raises(OSError, match="larger than expected"):
+        updates._download_installer(APP, "1.2.3", tmp_path)
+    assert not list(tmp_path.iterdir())
