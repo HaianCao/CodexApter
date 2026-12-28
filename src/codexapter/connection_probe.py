@@ -28,6 +28,9 @@ USER_AGENT = f"{__package__}/{__version__}"
 _ANTHROPIC_VERSION = "2023-06-01"
 # Providers that serve official CLIs only answer other clients with this.
 _OFFICIAL_CLIENT_ONLY = ("unauthorized client",)
+_NO_CREDIT = re.compile(
+    r"insufficient[ _](\w+[ _]){0,2}(credit|quota|balance|funds)|out of credit|额度不足|余额不足", re.IGNORECASE
+)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -50,6 +53,17 @@ def _message(raw: bytes) -> str:
     error = payload.get("error") if isinstance(payload, dict) else None
     text = error.get("message") if isinstance(error, dict) else error
     return text[:200].encode("utf-8", "replace").decode() if isinstance(text, str) else ""
+
+
+def _no_credit(status: int | None, raw: bytes) -> bool:
+    """The key is fine and its account is empty; many gateways answer 401 or 403 for that too."""
+    if status not in (401, 402, 403, 429):
+        return False
+    try:
+        text = json.dumps(json.loads(raw), ensure_ascii=False)  # Without the escapes of other scripts.
+    except (ValueError, RecursionError):
+        text = raw.decode("utf-8", "replace")
+    return status == 402 or _NO_CREDIT.search(text) is not None
 
 
 def _web_page(raw: bytes) -> bool:
@@ -116,11 +130,11 @@ def friendly_http_error(status: int, raw: bytes = b"") -> str:
         return _FIREWALL + " Enter the model ID yourself."
     if _api_switched_off(status, raw):
         return f"The provider refused this request (HTTP {status}).{_provider_says(raw)}"
+    if _no_credit(status, raw):
+        return f"The provider reports no credit or quota left (HTTP {status}). Top up the account, then try again."
     if status in (401, 403):
         return f"The provider rejected the API key (HTTP {status}). Edit the provider and paste a valid key."
-    if status == 402 or any(
-        word in message for word in ("insufficient credit", "insufficient quota", "insufficient balance", "billing")
-    ):
+    if "billing" in message:
         return f"The provider reports no credit or quota left (HTTP {status}). Top up the account, then try again."
     if status == 404:
         return "This provider has no model list at this address (HTTP 404). Enter the model ID yourself, or check the base URL."
@@ -167,7 +181,7 @@ class _Check:
         self.messages = messages
         self.open_url = open_url
         self.result = ProbeResult()
-        self.web_page = self.firewall = False
+        self.web_page = self.firewall = self.no_credit = False
         self.explanation = ""
 
     def request(
@@ -218,6 +232,13 @@ class _Check:
                 status = 400  # What other providers answer to an empty request.
             if status is not None and status >= 500:
                 self.explanation = _provider_says(raw)
+            if _no_credit(status, raw):
+                if not self.no_credit:
+                    self.result.notes.append(
+                        "The key works, but its account has no credit left. Top it up before you start."
+                    )
+                self.no_credit = True
+                return style, status, rejected
             if status in (401, 403):
                 if self.official_only(raw):
                     return None, status, 0
