@@ -46,7 +46,9 @@ from protoverta.cli_notices import Answer, ClientWait, failure_answer, request_k
 from protoverta.core import Protocol
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail, prompt_too_long
 from protoverta.lenient_stream import json_answer, native_events
+from protoverta.native_answer import AnswerCompleter
 from protoverta.retry import RetryRun, RetryState, read_until_output, useful_to_client
+from protoverta.sse import SSEEvent, SSEParser, encode_sse
 
 from .retry_log import RetryLog
 
@@ -87,6 +89,7 @@ _CHUNK = 65536
 _SILENT = "The provider accepted the request but sent no answer for {}s. Try again, or choose another model."
 #: A stream that still has no output after this much is passed on as it is.
 _LONGEST_START = 8 * 1024 * 1024
+_LONGEST_EVENT = 64 * 1024 * 1024
 
 
 def _compactable_error(
@@ -131,6 +134,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, *_args: Any) -> None:
         return None
+
+
+def _completed(completer: AnswerCompleter, events: list[SSEEvent]) -> bytes:
+    """The bytes of ``events`` with the fields the CLI requires."""
+    return b"".join(
+        encode_sse(ready.event, ready.data, id=ready.id) for event in events for ready in completer.feed(event)
+    )
 
 
 class _ClientGone(Exception):
@@ -435,7 +445,7 @@ class _Handler(BaseHTTPRequestHandler):
         # A malformed answer is passed on as it is.
         with contextlib.suppress(ValueError, TypeError, KeyError, AttributeError):
             events = native_events(json_answer(payload), Protocol(self.server.protocol))
-            payload = "".join(f"event: {event.event}\ndata: {event.data}\n\n" for event in events).encode()
+            payload = _completed(AnswerCompleter(self.server.protocol), events)
             headers = {"Content-Type": "text/event-stream"}
         self._send(response.status, headers, payload)
 
@@ -444,11 +454,17 @@ class _Handler(BaseHTTPRequestHandler):
         self._headers(response.headers, final=False)
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(prefix)
-        self.wfile.flush()
-        try:
-            while chunk := response.read1(_CHUNK):
-                self.wfile.write(chunk)
-                self.wfile.flush()
-        except (OSError, http.client.HTTPException):
-            pass  # The CLI sees the truncated stream and reports it.
+        parser = SSEParser(max_event_chars=_LONGEST_EVENT, errors="replace")
+        completer = AnswerCompleter(self.server.protocol)
+        chunk = prefix
+        # Whatever ends the stream early, the CLI sees that it is cut and reports it.
+        with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+            while chunk:
+                events = _completed(completer, parser.feed(chunk))
+                if events or chunk.lstrip().startswith(b":"):
+                    self.wfile.write(events or b": keepalive\n\n")
+                    self.wfile.flush()
+                chunk = response.read1(_CHUNK)
+            for event in parser.feed(b"\n\n"):  # The last blank line may be missing.
+                json.loads(event.data)  # Half an event is not sent.
+                self.wfile.write(_completed(completer, [event]))

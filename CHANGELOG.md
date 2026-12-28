@@ -7,6 +7,7 @@ All notable changes to CodexApter are listed here. The format follows
 
 ### Fixed
 - With a direct connection, a provider that answers with plain JSON instead of a stream works. Codex used to ask for the same answer again and again.
+- With a direct connection, a finished answer without an ID, token total or usage details is accepted. Codex used to ask up to nine times for an answer it already had.
 
 ## [0.4.0] - 2026-12-26
 

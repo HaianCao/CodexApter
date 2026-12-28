@@ -137,6 +137,18 @@ class RelayTests(unittest.TestCase):
         upstream = Upstream((200, "application/json", OK_STREAM))
         self.assertEqual(call(self.relay(upstream), WATCHED)[:2], (200, OK_STREAM))
 
+    def test_an_answer_gets_the_parts_codex_needs(self):
+        """Codex takes a final response without them for a lost connection and asks again."""
+        usage = {"input_tokens": 5, "output_tokens": 3, "input_tokens_details": {}}
+        final = {"type": "response.completed", "response": {"output": [], "usage": usage}}
+        upstream = Upstream((200, "text/event-stream", sse(CREATED, DELTA, final)))
+        _, body, _ = call(self.relay(upstream), WATCHED)
+        self.assertTrue(body.startswith(sse(CREATED, DELTA)))
+        response = json.loads(body.rpartition(b"data: ")[2])["response"]
+        self.assertEqual((response["id"], response["status"]), ("r", "completed"))
+        self.assertEqual(response["usage"]["total_tokens"], 8)
+        self.assertEqual(response["usage"]["input_tokens_details"], {"cached_tokens": 0})
+
     def test_azure_backend_mismatch_and_no_channel_are_retried(self):
         upstream = Upstream(
             (400, "application/json", AZURE),
