@@ -9,6 +9,7 @@ All notable changes to CodexApter are listed here. The format follows
 - With a direct connection, a provider that answers with plain JSON instead of a stream works. Codex used to ask for the same answer again and again.
 - With a direct connection, a finished answer without an ID, token total or usage details is accepted. Codex used to ask up to nine times for an answer it already had.
 - Setup accepts the key of an account without credit and says that it needs credit. It used to call the key wrong and refuse to save it.
+- Settings and key files of the old codex-ai name that cannot be read are reported in one sentence instead of a Python traceback.
 
 ## [0.4.0] - 2026-12-26
 
