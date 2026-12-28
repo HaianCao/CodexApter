@@ -104,6 +104,39 @@ class RelayTests(unittest.TestCase):
     def log(self):
         return self.log_path.read_text(encoding="utf-8") if self.log_path.exists() else ""
 
+    def test_a_whole_json_answer_reaches_codex_as_a_stream(self):
+        message = {
+            "type": "message",
+            "id": "i",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "PONG"}],
+        }
+        answer = {"id": "r", "object": "response", "status": "completed", "output": [message]}
+        busy = {"error": {"message": "backend busy", "type": "server_error"}}
+        upstream = Upstream(
+            (200, "application/json", json.dumps(busy).encode()),
+            (200, "application/json; charset=utf-8", json.dumps(answer).encode()),
+        )
+        status, body, headers = call(self.relay(upstream), WATCHED)
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/event-stream"))
+        self.assertIn(b"event: response.output_item.done", body)
+        self.assertIn(b"event: response.completed", body)
+        self.assertEqual(len(upstream.requests), 2)
+        self.assertIn("backend busy", self.log())
+
+    def test_json_is_left_alone_when_no_stream_was_asked_for(self):
+        payload = b'{"object":"response","output":[]}'
+        upstream = Upstream((200, "application/json", payload))
+        self.assertEqual(call(self.relay(upstream))[:2], (200, payload))
+
+    def test_a_cut_json_answer_is_asked_for_again(self):
+        upstream = Upstream((200, "application/json", b'{"output": ['), (200, "text/event-stream", OK_STREAM))
+        self.assertEqual(call(self.relay(upstream), WATCHED)[:2], (200, OK_STREAM))
+
+    def test_a_stream_with_the_wrong_content_type_is_passed_on(self):
+        upstream = Upstream((200, "application/json", OK_STREAM))
+        self.assertEqual(call(self.relay(upstream), WATCHED)[:2], (200, OK_STREAM))
+
     def test_azure_backend_mismatch_and_no_channel_are_retried(self):
         upstream = Upstream(
             (400, "application/json", AZURE),

@@ -3,6 +3,11 @@
 All notable changes to CodexApter are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- With a direct connection, a provider that answers with plain JSON instead of a stream works. Codex used to ask for the same answer again and again.
+
 ## [0.4.0] - 2026-12-26
 
 Requires Protoverta 0.5.0; the installer pins and verifies its wheel.

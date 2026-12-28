@@ -43,7 +43,9 @@ from urllib.parse import urlsplit
 
 from protoverta.adaptation import AdaptedRequest, RequestAdapter
 from protoverta.cli_notices import Answer, ClientWait, failure_answer, request_key, shows_waits, wait_answer
+from protoverta.core import Protocol
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail, prompt_too_long
+from protoverta.lenient_stream import json_answer, native_events
 from protoverta.retry import RetryRun, RetryState, read_until_output, useful_to_client
 
 from .retry_log import RetryLog
@@ -276,7 +278,10 @@ class _Handler(BaseHTTPRequestHandler):
         payload = b""
         try:
             response = server.opener.open(request, timeout=limit)
-            streaming = "text/event-stream" in response.headers.get("Content-Type", "")
+            content_type = response.headers.get("Content-Type", "").lower()
+            # Some providers ignore the wish for a stream and send the whole answer as JSON.
+            whole = self._streaming and "json" in content_type
+            streaming = whole or "text/event-stream" in content_type
             if not streaming:
                 with response:
                     payload = response.read()
@@ -310,7 +315,10 @@ class _Handler(BaseHTTPRequestHandler):
             if verdict == "ok":
                 _allow_pauses(response)
                 self._accepted(run, adapted)
-                self._stream(response, prefix)
+                if whole and prefix.lstrip().startswith(b"{"):
+                    self._send_as_stream(response, prefix)
+                else:
+                    self._stream(response, prefix)
                 return False
             response.close()  # Not held open while waiting for the next attempt.
             if data is not None and adapted is not None and adapted.refused(None, data):
@@ -417,6 +425,19 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(payload)
+
+    def _send_as_stream(self, response: http.client.HTTPResponse, prefix: bytes) -> None:
+        """Send a whole JSON answer as the stream the CLI asked for."""
+        payload = prefix
+        headers: Any = response.headers
+        with contextlib.suppress(OSError, http.client.HTTPException):
+            payload += response.read()
+        # A malformed answer is passed on as it is.
+        with contextlib.suppress(ValueError, TypeError, KeyError, AttributeError):
+            events = native_events(json_answer(payload), Protocol(self.server.protocol))
+            payload = "".join(f"event: {event.event}\ndata: {event.data}\n\n" for event in events).encode()
+            headers = {"Content-Type": "text/event-stream"}
+        self._send(response.status, headers, payload)
 
     def _stream(self, response: http.client.HTTPResponse, prefix: bytes) -> None:
         self.send_response(response.status)
