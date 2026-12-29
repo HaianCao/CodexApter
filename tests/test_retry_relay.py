@@ -151,6 +151,58 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(response["usage"]["total_tokens"], 8)
         self.assertEqual(response["usage"]["input_tokens_details"], {"cached_tokens": 0})
 
+    def test_a_whole_json_answer_arrives_complete_however_long(self):
+        text = "Xin chào " * 40_000
+        upstream = Upstream(
+            (
+                200,
+                "application/json",
+                json.dumps(
+                    {
+                        "id": "r",
+                        "object": "response",
+                        "status": "completed",
+                        "output": [
+                            {
+                                "type": "message",
+                                "id": "i",
+                                "role": "assistant",
+                                "status": "completed",
+                                "content": [{"type": "output_text", "text": text, "annotations": []}],
+                            }
+                        ],
+                        "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+                    }
+                ).encode(),
+            )
+        )
+        body = call(self.relay(upstream), WATCHED)[1]
+        events = [json.loads(line[6:]) for line in body.decode().splitlines() if line.startswith("data: ")]
+        self.assertIn(text, "".join(json.dumps(event, ensure_ascii=False) for event in events))
+        self.assertEqual(events[-1]["type"], "response.completed")
+
+    def test_a_json_answer_stays_json_when_no_stream_was_asked_for(self):
+        answer = json.dumps(
+            {
+                "id": "r",
+                "object": "response",
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "id": "i",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": "PONG", "annotations": []}],
+                    }
+                ],
+                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            }
+        ).encode()
+        upstream = Upstream((200, "application/json", answer))
+        status, body, headers = call(self.relay(upstream), {"model": "m", "input": "hi"})
+        self.assertEqual((status, body, headers["Content-Type"]), (200, answer, "application/json"))
+
     def test_a_request_sent_in_chunks_arrives_whole(self):
         upstream = Upstream((200, "text/event-stream", OK_STREAM))
         relay = self.relay(upstream)
