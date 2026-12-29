@@ -29,7 +29,7 @@ _ANTHROPIC_VERSION = "2023-06-01"
 # Providers that serve official CLIs only answer other clients with this.
 _OFFICIAL_CLIENT_ONLY = ("unauthorized client",)
 _NO_CREDIT = re.compile(
-    r"insufficient[ _](\w+[ _]){0,2}(credit|quota|balance|funds)|out of credit|额度不足|余额不足", re.IGNORECASE
+    r"insufficient[ _](\w{1,20}[ _]){0,2}(credit|quota|balance|funds)|out of credit|额度不足|余额不足", re.IGNORECASE
 )
 
 
