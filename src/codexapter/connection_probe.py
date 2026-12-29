@@ -1,6 +1,6 @@
 """Setup-time connection checks: which auth header works and whether the endpoint exists.
 
-Shared verbatim by ClaudApter and CodexApter. The checks never generate text,
+Shared verbatim by the launchers. The checks never generate text,
 so they cost nothing: ``GET <models>`` with the key, and ``POST <endpoint>``
 with an empty JSON body (a provider that has the endpoint answers 400/422,
 one that does not answers 404/405). Redirects are refused so the key never

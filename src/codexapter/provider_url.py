@@ -1,6 +1,6 @@
 """Provider base URL rules and child-process proxy settings.
 
-Shared verbatim by ClaudApter and CodexApter, with no Protoverta dependency,
+Shared verbatim by the launchers, with no Protoverta dependency,
 so setup can validate an address even when the gateway component is broken.
 """
 
