@@ -112,6 +112,16 @@ def _compactable_error(
     return json.dumps({"error": error}).encode()
 
 
+def _asks_for_stream(body: bytes) -> bool:
+    if _STREAMING.search(body) is None:
+        return False
+    try:
+        request = json.loads(body)
+    except (ValueError, RecursionError):
+        return True
+    return isinstance(request, dict) and request.get("stream") is True  # Tool input may hold the word too.
+
+
 def _watched_request(protocol: str, body: bytes) -> Callable[[], str] | None:
     """How to recognize the request when the CLI sends it again; None when the user does not see it."""
     try:
@@ -247,7 +257,7 @@ class _Handler(BaseHTTPRequestHandler):
         log = self.server.log
         protocol, state = self.server.protocol, self.server.state
         generation = self.command == "POST" and path.endswith(f"/{protocol}")
-        self._streaming = generation and _STREAMING.search(body) is not None
+        self._streaming = generation and _asks_for_stream(body)
         key = _watched_request(protocol, body) if self._streaming else None
         run = RetryRun(
             self.server.policy,
