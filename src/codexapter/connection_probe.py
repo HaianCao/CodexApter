@@ -345,7 +345,7 @@ def find_api(
     """
     guesses = _address_guesses(base_url)
     usual = guesses[min(1, len(guesses) - 1)]  # With /v1, unless the address has a version.
-    first: ProbeResult | None = None
+    learned: list[ProbeResult] = []
     for base in guesses:
 
         def check(protocol: str, base: str = base) -> ProbeResult:
@@ -362,8 +362,8 @@ def find_api(
         for result in results.values():
             if result.endpoint_available is None:
                 return usual, None, result
-        first = first or next(iter(results.values()))
-    assert first is not None
+        learned.extend(results.values())
+    first = learned[0]
     advice = "Check the base URL in the provider's documentation; it usually ends with /v1."
     first.notes = [f"No supported API was found at this address. {advice}"]
     return usual, None, first
