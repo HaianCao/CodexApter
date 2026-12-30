@@ -38,6 +38,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, "redirects are not followed", headers, fp)
 
 
+def uncompressed(response: Any) -> Any:
+    """The answer in plain form, also when a proxy compressed it unasked."""
+    try:
+        from protoverta import compression
+    except ImportError:  # A broken install must still open the setup page.
+        return response
+    return compression.uncompressed(response)
+
+
 def _headers(style: str, token: str, messages: bool) -> dict[str, str]:
     """``messages`` marks a request to the Anthropic API; some providers list other models for it."""
     auth = {"x-api-key": token} if style == "api_key" else {"Authorization": f"Bearer {token}"}
@@ -188,14 +197,13 @@ class _Check:
         self, method: str, url: str, headers: dict[str, str], body: bytes | None = None
     ) -> tuple[int | None, bytes]:
         try:
-            with self.open_url(
-                urllib.request.Request(url, data=body, headers=headers, method=method), timeout=TIMEOUT_SECONDS
-            ) as response:
+            request = urllib.request.Request(url, data=body, headers=headers, method=method)
+            with uncompressed(self.open_url(request, timeout=TIMEOUT_SECONDS)) as response:
                 return response.status, response.read(4096)
         except urllib.error.HTTPError as error:
             raw = b""
             with error, contextlib.suppress(OSError, HTTPException):
-                raw = error.read(4096) if error.fp is not None else b""
+                raw = uncompressed(error).read(4096) if error.fp is not None else b""
             return error.code, raw
         except (urllib.error.URLError, OSError, ValueError, HTTPException):
             return None, b""

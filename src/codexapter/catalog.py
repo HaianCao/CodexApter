@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .config import Config, Provider, cache_path, migrate_legacy_cache
-from .connection_probe import UNREACHABLE, UNREADABLE_MODEL_LIST, USER_AGENT, friendly_http_error
+from .connection_probe import UNREACHABLE, UNREADABLE_MODEL_LIST, USER_AGENT, friendly_http_error, uncompressed
 from .credentials import resolve_token
 from .errors import DiscoveryError
 from .http_deadline import Deadline, DeadlineHTTPHandler, DeadlineHTTPSHandler, attach_deadline
@@ -92,7 +92,8 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def _open(request, *, timeout):
-    return build_opener(_NoRedirect(), DeadlineHTTPHandler(), DeadlineHTTPSHandler()).open(request, timeout=timeout)
+    opener = build_opener(_NoRedirect(), DeadlineHTTPHandler(), DeadlineHTTPSHandler())
+    return uncompressed(opener.open(request, timeout=timeout))
 
 
 def _open_catalog(provider: Provider, request, *, timeout):
@@ -101,7 +102,7 @@ def _open_catalog(provider: Provider, request, *, timeout):
         return _open(request, timeout=timeout)
     except HTTPError as exc:
         try:
-            body = exc.read(4096) if exc.fp is not None else b""
+            body = uncompressed(exc).read(4096) if exc.fp is not None else b""
         except (OSError, ValueError):
             body = b""
         exc.close()

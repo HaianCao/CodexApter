@@ -10,6 +10,8 @@ All notable changes to CodexApter are listed here. The format follows
 - With a direct connection, a finished answer without an ID, token total or usage details is accepted. Codex used to ask up to nine times for an answer it already had.
 - With a direct connection, a finished answer counts as finished when the connection then breaks, and answers that a proxy compressed unasked are read.
 - Setup accepts the key of an account without credit and says that it needs credit. It used to call the key wrong and refuse to save it.
+- With a direct connection, a tool call that only the last event of an answer holds is no longer lost.
+- The model list and the connection check of setup work when a proxy compresses the answers.
 - Settings and key files of the old codex-ai name that cannot be read are reported in one sentence instead of a Python traceback.
 
 ## [0.4.0] - 2026-12-26
