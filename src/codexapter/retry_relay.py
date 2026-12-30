@@ -478,3 +478,4 @@ class _Handler(BaseHTTPRequestHandler):
             for event in parser.feed(b"\n\n"):  # The last blank line may be missing.
                 json.loads(event.data)  # Half an event is not sent.
                 self.wfile.write(_completed(completer, [event]))
+            self.wfile.write(b"".join(encode_sse(event.event, event.data) for event in completer.finish()))

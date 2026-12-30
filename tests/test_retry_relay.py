@@ -31,13 +31,17 @@ def sse(*events):
 
 
 CREATED = {"type": "response.created", "response": {"id": "r", "status": "in_progress", "output": []}}
+TEXT = {"type": "message", "id": "m", "role": "assistant", "content": []}
+ADDED = {"type": "response.output_item.added", "output_index": 0, "item": TEXT}
+PONG = {**TEXT, "content": [{"type": "output_text", "text": "PONG", "annotations": []}]}
+DONE = {"type": "response.output_item.done", "output_index": 0, "item": PONG}
 DELTA = {"type": "response.output_text.delta", "item_id": "m", "output_index": 0, "content_index": 0, "delta": "PONG"}
 COMPLETED = {"type": "response.completed", "response": {"id": "r", "status": "completed", "output": []}}
 FAILED = {
     "type": "response.failed",
     "response": {"id": "r", "status": "failed", "error": {"code": "server_error", "message": "backend busy"}},
 }
-OK_STREAM = sse(CREATED, DELTA, COMPLETED)
+OK_STREAM = sse(CREATED, ADDED, DELTA, DONE, COMPLETED)
 
 
 class Upstream:
@@ -145,7 +149,7 @@ class RelayTests(unittest.TestCase):
         final = {"type": "response.completed", "response": {"output": [], "usage": usage}}
         upstream = Upstream((200, "text/event-stream", sse(CREATED, DELTA, final)))
         _, body, _ = call(self.relay(upstream), WATCHED)
-        self.assertTrue(body.startswith(sse(CREATED, DELTA)))
+        self.assertTrue(body.startswith(sse(CREATED, ADDED, DELTA, DONE)))
         response = json.loads(body.rpartition(b"data: ")[2])["response"]
         self.assertEqual((response["id"], response["status"]), ("r", "completed"))
         self.assertEqual(response["usage"]["total_tokens"], 8)
