@@ -1,5 +1,6 @@
 """Loopback-only tests for the direct-mode retry relay and [retry] config."""
 
+import gzip
 import http.client
 import json
 import tempfile
@@ -53,10 +54,13 @@ class Upstream:
             def do_POST(self):
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 upstream.requests.append(self.path)
-                status, kind, payload = upstream.replies.pop(0) if len(upstream.replies) > 1 else upstream.replies[0]
+                reply = upstream.replies.pop(0) if len(upstream.replies) > 1 else upstream.replies[0]
+                status, kind, payload, *headers = reply
                 self.send_response(status)
                 self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(payload)))
+                for name, value in headers:
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(payload)
 
@@ -142,6 +146,17 @@ class RelayTests(unittest.TestCase):
     def test_a_stream_with_the_wrong_content_type_is_passed_on(self):
         upstream = Upstream((200, "application/json", OK_STREAM))
         self.assertEqual(call(self.relay(upstream), WATCHED)[:2], (200, OK_STREAM))
+
+    def test_a_whole_answer_arrives_however_the_connection_ends(self):
+        """A proxy may compress answers unasked, or close without the end of the chunks."""
+        cut = b"%x\r\n%s\r\n" % (len(OK_STREAM), OK_STREAM)
+        for name, value, payload in (
+            ("Content-Encoding", "gzip", gzip.compress(OK_STREAM)),
+            ("Transfer-Encoding", "chunked", cut),
+        ):
+            with self.subTest(header=name):
+                upstream = Upstream((200, "text/event-stream", payload, (name, value)))
+                self.assertEqual(call(self.relay(upstream), WATCHED)[1], OK_STREAM)
 
     def test_an_answer_gets_the_parts_codex_needs(self):
         """Codex takes a final response without them for a lost connection and asks again."""

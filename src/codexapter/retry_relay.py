@@ -43,6 +43,7 @@ from urllib.parse import urlsplit
 
 from protoverta.adaptation import AdaptedRequest, RequestAdapter
 from protoverta.cli_notices import Answer, ClientWait, failure_answer, request_key, shows_waits, wait_answer
+from protoverta.compression import uncompressed
 from protoverta.core import Protocol
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail, prompt_too_long
 from protoverta.lenient_stream import json_answer, native_events
@@ -297,7 +298,7 @@ class _Handler(BaseHTTPRequestHandler):
         may_ask_again = limit < UPSTREAM_TIMEOUT_SECONDS
         payload = b""
         try:
-            response = server.opener.open(request, timeout=limit)
+            response = uncompressed(server.opener.open(request, timeout=limit))
             content_type = response.headers.get("Content-Type", "").lower()
             # Some providers ignore the wish for a stream and send the whole answer as JSON.
             whole = self._streaming and "json" in content_type
@@ -363,7 +364,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Handle an HTTP error status; True to send the request again."""
         payload = b""
         with error, contextlib.suppress(OSError, http.client.HTTPException):
-            payload = error.read()
+            payload = uncompressed(error).read()
         if 300 <= error.code < 400:
             run.give_up(f"redirect refused (HTTP {error.code})")
             self._send_error(
@@ -467,15 +468,21 @@ class _Handler(BaseHTTPRequestHandler):
         parser = SSEParser(max_event_chars=_LONGEST_EVENT, errors="replace")
         completer = AnswerCompleter(self.server.protocol)
         chunk = prefix
-        # Whatever ends the stream early, the CLI sees that it is cut and reports it.
-        with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+
+        def read() -> bytes:
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                return response.read1(_CHUNK)
+            return b""  # Of an answer that is cut here, the CLI sees no end and reports it.
+
+        with contextlib.suppress(OSError, ValueError):  # The CLI is gone, or an event is too long.
             while chunk:
                 events = _completed(completer, parser.feed(chunk))
                 if events or chunk.lstrip().startswith(b":"):
                     self.wfile.write(events or b": keepalive\n\n")
                     self.wfile.flush()
-                chunk = response.read1(_CHUNK)
+                chunk = read()
             for event in parser.feed(b"\n\n"):  # The last blank line may be missing.
-                json.loads(event.data)  # Half an event is not sent.
-                self.wfile.write(_completed(completer, [event]))
+                with contextlib.suppress(ValueError):
+                    json.loads(event.data)  # Half an event is not sent.
+                    self.wfile.write(_completed(completer, [event]))
             self.wfile.write(b"".join(encode_sse(event.event, event.data) for event in completer.finish()))
