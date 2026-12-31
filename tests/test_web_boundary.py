@@ -16,13 +16,13 @@ from urllib.request import Request, urlopen
 import pytest
 
 from codexapter import web, web_http
-from codexapter.config import Config
+from codexapter.config import Config, Provider
 from codexapter.web_http import SetupHTTPServer
 from codexapter.web_security import token_matches
 
 
 @contextmanager
-def listener(tmp_path, monkeypatch):
+def listener(tmp_path, monkeypatch, providers=None):
     monkeypatch.setenv("CODEX_CA_ENV_FILE", str(tmp_path / ".env"))
     urls, servers, errors = queue.Queue(), [], []
 
@@ -37,7 +37,7 @@ def listener(tmp_path, monkeypatch):
         def handle_error(self, *_):
             errors.append("unexpected handler exception")
 
-    config = Config(path=tmp_path / "config.toml")
+    config = Config(providers=providers or {}, path=tmp_path / "config.toml")
     with patch.object(web, "SetupHTTPServer", Server), patch.object(web.webbrowser, "open", side_effect=urls.put):
         worker = threading.Thread(target=lambda: web.serve(config), daemon=True)
         worker.start()
@@ -231,3 +231,66 @@ def test_deep_json_returns_400_without_mutation_and_valid_post_recovers(tmp_path
         ) as response:
             assert response.status == 200
         assert [provider["id"] for provider in state()["providers"]] == ["fixture"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "said"),
+    [
+        ("GET", "/api/unknown", 404, "Not found"),
+        ("GET", "/api/models?provider=missing", 404, "Unknown provider"),
+        ("GET", "/api/model-status?provider=demo&model=" + "m" * 513, 400, "Model ID is too long"),
+        ("GET", "/assets/missing.png", 404, ""),
+        ("POST", "/api/unknown", 404, "Not found"),
+        ("DELETE", "/api/provider?provider=missing", 404, "Unknown provider"),
+    ],
+)
+def test_requests_the_page_cannot_answer(tmp_path, monkeypatch, method, path, status, said):
+    with listener(tmp_path, monkeypatch, {"demo": Provider("demo", "Demo", "https://example.test/v1")}) as (
+        _,
+        url,
+        token,
+        _,
+    ):
+        request = Request(
+            f"http://{url.netloc}{path}",
+            b"{}" if method == "POST" else None,
+            {"X-Codex-Apter-Token": token, "Content-Type": "application/json", "Origin": f"http://{url.netloc}"},
+            method=method,
+        )
+        with pytest.raises(HTTPError) as error:
+            urlopen(request, timeout=2)
+        with error.value as response:
+            assert response.code == status
+            assert said in response.read().decode()
+
+
+def test_model_list_and_status_of_a_provider(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_CA_CACHE", str(tmp_path / "models.json"))
+    with listener(tmp_path, monkeypatch, {"demo": Provider("demo", "Demo", "https://example.test/v1")}) as (
+        _,
+        url,
+        token,
+        _,
+    ):
+        for path, field in (("/api/models?provider=demo", "models"), ("/api/model-status?provider=demo&model=m", None)):
+            request = Request(f"http://{url.netloc}{path}", headers={"X-Codex-Apter-Token": token})
+            with urlopen(request, timeout=2) as response:
+                answer = json.load(response)
+            assert isinstance(answer, dict)
+            assert field is None or answer[field] == []
+
+
+def test_a_provider_that_cannot_be_removed_stays(tmp_path, monkeypatch):
+    demo = Provider("demo", "Demo", "https://example.test/v1")
+    with (
+        listener(tmp_path, monkeypatch, {"demo": demo}) as (_, url, token, _),
+        patch.object(web, "save", side_effect=PermissionError("read-only")),
+    ):
+        headers = {"X-Codex-Apter-Token": token, "Origin": f"http://{url.netloc}"}
+        with pytest.raises(HTTPError) as error:
+            urlopen(
+                Request(f"http://{url.netloc}/api/provider?provider=demo", headers=headers, method="DELETE"), timeout=2
+            )
+        error.value.close()
+        with urlopen(Request(f"http://{url.netloc}/api/config", headers=headers), timeout=2) as response:
+            assert "demo" in response.read().decode()

@@ -1,5 +1,7 @@
 """Loopback-only tests for the direct-mode retry relay and [retry] config."""
 
+import gzip
+import http.client
 import json
 import tempfile
 import threading
@@ -10,6 +12,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from protoverta.error_classes import RetryPolicy
 
@@ -29,13 +32,17 @@ def sse(*events):
 
 
 CREATED = {"type": "response.created", "response": {"id": "r", "status": "in_progress", "output": []}}
+TEXT = {"type": "message", "id": "m", "role": "assistant", "content": []}
+ADDED = {"type": "response.output_item.added", "output_index": 0, "item": TEXT}
+PONG = {**TEXT, "content": [{"type": "output_text", "text": "PONG", "annotations": []}]}
+DONE = {"type": "response.output_item.done", "output_index": 0, "item": PONG}
 DELTA = {"type": "response.output_text.delta", "item_id": "m", "output_index": 0, "content_index": 0, "delta": "PONG"}
 COMPLETED = {"type": "response.completed", "response": {"id": "r", "status": "completed", "output": []}}
 FAILED = {
     "type": "response.failed",
     "response": {"id": "r", "status": "failed", "error": {"code": "server_error", "message": "backend busy"}},
 }
-OK_STREAM = sse(CREATED, DELTA, COMPLETED)
+OK_STREAM = sse(CREATED, ADDED, DELTA, DONE, COMPLETED)
 
 
 class Upstream:
@@ -47,10 +54,13 @@ class Upstream:
             def do_POST(self):
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 upstream.requests.append(self.path)
-                status, kind, payload = upstream.replies.pop(0) if len(upstream.replies) > 1 else upstream.replies[0]
+                reply = upstream.replies.pop(0) if len(upstream.replies) > 1 else upstream.replies[0]
+                status, kind, payload, *headers = reply
                 self.send_response(status)
                 self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(payload)))
+                for name, value in headers:
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(payload)
 
@@ -103,6 +113,143 @@ class RelayTests(unittest.TestCase):
 
     def log(self):
         return self.log_path.read_text(encoding="utf-8") if self.log_path.exists() else ""
+
+    def test_a_whole_json_answer_reaches_codex_as_a_stream(self):
+        message = {
+            "type": "message",
+            "id": "i",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "PONG"}],
+        }
+        answer = {"id": "r", "object": "response", "status": "completed", "output": [message]}
+        busy = {"error": {"message": "backend busy", "type": "server_error"}}
+        upstream = Upstream(
+            (200, "application/json", json.dumps(busy).encode()),
+            (200, "application/json; charset=utf-8", json.dumps(answer).encode()),
+        )
+        status, body, headers = call(self.relay(upstream), WATCHED)
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/event-stream"))
+        self.assertIn(b"event: response.output_item.done", body)
+        self.assertIn(b"event: response.completed", body)
+        self.assertEqual(len(upstream.requests), 2)
+        self.assertIn("backend busy", self.log())
+
+    def test_json_is_left_alone_when_no_stream_was_asked_for(self):
+        payload = b'{"object":"response","output":[]}'
+        upstream = Upstream((200, "application/json", payload))
+        self.assertEqual(call(self.relay(upstream))[:2], (200, payload))
+
+    def test_a_cut_json_answer_is_asked_for_again(self):
+        upstream = Upstream((200, "application/json", b'{"output": ['), (200, "text/event-stream", OK_STREAM))
+        self.assertEqual(call(self.relay(upstream), WATCHED)[:2], (200, OK_STREAM))
+
+    def test_a_stream_with_the_wrong_content_type_is_passed_on(self):
+        upstream = Upstream((200, "application/json", OK_STREAM))
+        self.assertEqual(call(self.relay(upstream), WATCHED)[:2], (200, OK_STREAM))
+
+    def test_a_whole_answer_arrives_however_the_connection_ends(self):
+        """A proxy may compress answers unasked, or close without the end of the chunks."""
+        cut = b"%x\r\n%s\r\n" % (len(OK_STREAM), OK_STREAM)
+        for name, value, payload in (
+            ("Content-Encoding", "gzip", gzip.compress(OK_STREAM)),
+            ("Transfer-Encoding", "chunked", cut),
+        ):
+            with self.subTest(header=name):
+                upstream = Upstream((200, "text/event-stream", payload, (name, value)))
+                self.assertEqual(call(self.relay(upstream), WATCHED)[1], OK_STREAM)
+
+    def test_an_answer_gets_the_parts_codex_needs(self):
+        """Codex takes a final response without them for a lost connection and asks again."""
+        usage = {"input_tokens": 5, "output_tokens": 3, "input_tokens_details": {}}
+        final = {"type": "response.completed", "response": {"output": [], "usage": usage}}
+        upstream = Upstream((200, "text/event-stream", sse(CREATED, DELTA, final)))
+        _, body, _ = call(self.relay(upstream), WATCHED)
+        self.assertTrue(body.startswith(sse(CREATED, ADDED, DELTA, DONE)))
+        response = json.loads(body.rpartition(b"data: ")[2])["response"]
+        self.assertEqual((response["id"], response["status"]), ("r", "completed"))
+        self.assertEqual(response["usage"]["total_tokens"], 8)
+        self.assertEqual(response["usage"]["input_tokens_details"], {"cached_tokens": 0})
+
+    def test_a_whole_json_answer_arrives_complete_however_long(self):
+        text = "Xin chào " * 40_000
+        upstream = Upstream(
+            (
+                200,
+                "application/json",
+                json.dumps(
+                    {
+                        "id": "r",
+                        "object": "response",
+                        "status": "completed",
+                        "output": [
+                            {
+                                "type": "message",
+                                "id": "i",
+                                "role": "assistant",
+                                "status": "completed",
+                                "content": [{"type": "output_text", "text": text, "annotations": []}],
+                            }
+                        ],
+                        "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+                    }
+                ).encode(),
+            )
+        )
+        body = call(self.relay(upstream), WATCHED)[1]
+        events = [json.loads(line[6:]) for line in body.decode().splitlines() if line.startswith("data: ")]
+        self.assertIn(text, "".join(json.dumps(event, ensure_ascii=False) for event in events))
+        self.assertEqual(events[-1]["type"], "response.completed")
+
+    def test_a_json_answer_stays_json_when_no_stream_was_asked_for(self):
+        answer = json.dumps(
+            {
+                "id": "r",
+                "object": "response",
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "id": "i",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": "PONG", "annotations": []}],
+                    }
+                ],
+                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            }
+        ).encode()
+        upstream = Upstream((200, "application/json", answer))
+        status, body, headers = call(self.relay(upstream), {"model": "m", "input": "hi"})
+        self.assertEqual((status, body, headers["Content-Type"]), (200, answer, "application/json"))
+
+    def test_a_request_sent_in_chunks_arrives_whole(self):
+        upstream = Upstream((200, "text/event-stream", OK_STREAM))
+        relay = self.relay(upstream)
+        connection = http.client.HTTPConnection("127.0.0.1", urlsplit(relay).port, timeout=10)
+        self.addCleanup(connection.close)
+        path = urlsplit(relay).path + "/responses"
+        pieces = [b'{"model":"m",', b'"stream":true}']
+        connection.request("POST", path, iter(pieces), {"Transfer-Encoding": "chunked"}, encode_chunked=True)
+        self.assertEqual(connection.getresponse().read(), OK_STREAM)
+        self.assertEqual(len(upstream.requests), 1)
+
+    def test_a_cli_that_gives_up_ends_the_retries(self):
+        upstream = Upstream((503, "application/json", b'{"error":{"message":"overloaded"}}'))
+        relay = self.relay(upstream, delay_seconds=30)
+        connection = http.client.HTTPConnection("127.0.0.1", urlsplit(relay).port, timeout=10)
+        connection.request("POST", urlsplit(relay).path + "/responses", b'{"model":"m","stream":true}')
+        deadline = time.monotonic() + 5
+        while "retry 1" not in self.log() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        connection.close()
+        while "cancelled" not in self.log() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIn("the CLI cancelled the request", self.log())
+        self.assertEqual(len(upstream.requests), 1)
+
+    def test_the_blank_line_after_the_last_event_may_be_missing(self):
+        upstream = Upstream((200, "text/event-stream", OK_STREAM[:-1]))
+        self.assertEqual(call(self.relay(upstream), WATCHED)[1], OK_STREAM)
 
     def test_azure_backend_mismatch_and_no_channel_are_retried(self):
         upstream = Upstream(

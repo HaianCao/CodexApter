@@ -114,7 +114,7 @@ def test_optional_reasoning_permission_does_not_require_model_to_emit_it(verifie
         capabilities=registry,
         require_verified_capabilities=verified,
     )
-    _verify_capabilities(gateway, "model-a", "medium")
+    _verify_capabilities(gateway, "model-a")
     # Permission is not a capability demand. Actual reasoning replay still is.
     with pytest.raises(ValueError, match="unsupported=public_reasoning"):
         registry.preflight(
@@ -150,7 +150,7 @@ def test_optional_reasoning_still_requires_matching_route_policy_evidence():
         require_verified_routes=True,
     )
     with pytest.raises(LaunchError, match="unverified"):
-        _verify_capabilities(gateway, "model-a", "medium")
+        _verify_capabilities(gateway, "model-a")
     route = capabilities.RouteCapabilityRecord(
         gateway.upstream_base_url,
         "chat",
@@ -165,6 +165,6 @@ def test_optional_reasoning_still_requires_matching_route_policy_evidence():
         "synthetic fixture",
     )
     gateway = replace(gateway, capabilities=capabilities.CapabilityRegistry((record,), (route,)))
-    _verify_capabilities(gateway, "model-a", "medium")
+    _verify_capabilities(gateway, "model-a")
     with pytest.raises(LaunchError, match="unverified"):
-        _verify_capabilities(replace(gateway, public_reasoning=False), "model-a", "medium")
+        _verify_capabilities(replace(gateway, public_reasoning=False), "model-a")

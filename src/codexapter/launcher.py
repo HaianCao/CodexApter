@@ -298,7 +298,7 @@ def _gateway(config: Config, provider: Provider, model: str | None = None):
     return gateway, gateway_session
 
 
-def _verify_capabilities(gateway, model: str, reasoning: str) -> None:
+def _verify_capabilities(gateway, model: str) -> None:
     registry = getattr(gateway, "capabilities", None)
     if registry is None:
         return
@@ -336,7 +336,7 @@ def preflight(config: Config, provider: Provider, model: str, reasoning: str) ->
     """Validate launch prerequisites without opening a listener or CLI process."""
     if provider.execution_mode == "gateway":
         gateway, _ = _gateway(config, provider, model)
-        _verify_capabilities(gateway, model, reasoning)
+        _verify_capabilities(gateway, model)
         build_invocation(
             config, provider, model, reasoning, [], gateway_url="http://127.0.0.1:0", gateway_token="preflight"
         )
@@ -348,7 +348,7 @@ def launch(config: Config, provider: Provider, model: str, reasoning: str, extra
     try:
         if provider.execution_mode == "gateway":
             gateway, gateway_session = _gateway(config, provider, model)
-            _verify_capabilities(gateway, model, reasoning)
+            _verify_capabilities(gateway, model)
             with (
                 session_options(config.path or config_path(), provider) as observer_options,
                 gateway_session(gateway, **observer_options) as origin,

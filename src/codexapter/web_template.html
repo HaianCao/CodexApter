@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Shared verbatim by ClaudApter and CodexApter; web_http.render_page fills in the names. -->
+<!-- Shared verbatim by the launchers; web_http.render_page fills in the names. -->
 <html lang="en" data-app="__NAME__" data-theme="dark">
 <head>
   <meta charset="utf-8">
@@ -26,6 +26,16 @@
     [data-app="ClaudApter"][data-theme="light"] {
       --page: #f7f5f2; --raised: #faf8f5; --line: #e6e0d9; --line-strong: #cdc3b8;
       --accent: #a65025; --button: #a65025; --button-hover: #8f431d; --button-text: #fff;
+    }
+    [data-app="CopilApter"] { --accent: #5fd3a0; --button: #1f8a62; --button-hover: #279a6f; --button-text: #fff; }
+    [data-app="CopilApter"][data-theme="light"] {
+      --page: #f3f6f4; --raised: #f7faf8; --line: #dbe4de; --line-strong: #b8c7be;
+      --accent: #14663f; --button: #1a7f5a; --button-hover: #14663f; --button-text: #fff;
+    }
+    [data-app="AntigravApter"] { --accent: #b9a5ff; --button: #7650d8; --button-hover: #8763e6; --button-text: #fff; }
+    [data-app="AntigravApter"][data-theme="light"] {
+      --page: #f5f4f9; --raised: #f9f8fc; --line: #e1ddec; --line-strong: #c3bbd8;
+      --accent: #5b36b8; --button: #6a43cc; --button-hover: #5b36b8; --button-text: #fff;
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -193,7 +203,7 @@
     function showEffort(p) {
       const off = ['disabled', 'openrouter_disabled'].includes(p?.upstream_reasoning), select = $('effort');
       // Only the CLI's own API carries more than "high".
-      for (const option of select.options) option.disabled = ['xhigh', 'max'].includes(option.value) && p?.protocol !== APP.native;
+      for (const option of select.options) option.disabled = ['xhigh', 'max'].includes(option.value) && !APP.native.includes(p?.protocol);
       if (select.selectedOptions[0]?.disabled) select.value = 'high';
       if (!select.value || off) select.value = APP.effortDefault;
       select.disabled = off || state.saving;

@@ -13,14 +13,14 @@ ADAPTER_NAME="CodexApter"
 ADAPTER_REPO="HaianCao/CodexApter"
 ADAPTER_PACKAGE="codexapter"
 ADAPTER_COMMAND="codex-ca"
-ADAPTER_VERSION="0.4.0"
+ADAPTER_VERSION="0.5.0"
 CLI_NAME="Codex"
 CLI_COMMAND="codex"
 CLI_INSTALLER="https://chatgpt.com/codex/install.sh"
 # Arguments run once after installing, to migrate older settings ("" for none).
 POST_INSTALL_CHECK="config validate"
-PROTOVERTA_VERSION="0.5.0"
-PROTOVERTA_SHA256="779e13baf2ecf8ef8afc28df6d180cd66fe767eabd0294f540b100e555b851bf"
+PROTOVERTA_VERSION="0.6.0"
+PROTOVERTA_SHA256="4aa11d717529626b7f07cc81aa84450d42326852e134d27beecd85154f803ca0"
 
 non_interactive=0
 path_changes=1

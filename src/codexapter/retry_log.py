@@ -1,6 +1,6 @@
 """Bounded retry decision log shared by the gateway and the direct-mode relay.
 
-Shared verbatim by ClaudApter and CodexApter. It has no Protoverta dependency
+Shared verbatim by the launchers. It has no Protoverta dependency
 so a session can always record why a request was or was not retried.
 """
 

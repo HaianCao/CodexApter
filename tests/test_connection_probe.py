@@ -422,3 +422,49 @@ def test_automatic_skips_an_api_that_lists_no_models():
     # When the user chose that API, the page says why models may not be found.
     result = probe("https://p.test/v1/models", "https://p.test/v1/messages", "k", protocol_label="Messages")
     assert result.lists_no_models and "choose another provider API" in result.notes[0]
+
+
+@pytest.mark.parametrize(
+    ("status", "message", "said"),
+    [
+        (401, "unauthorized client detected", "only accepts its official CLIs"),
+        (401, "bad key", "rejected the API key"),
+        (402, "", "no credit or quota left"),
+        (403, "Insufficient balance", "no credit or quota left"),
+        (429, "insufficient quota", "no credit or quota left"),
+        (429, "slow down", "rate limiting"),
+        (404, "", "no model list"),
+        (307, "", "was not forwarded"),
+        (503, "maintenance", "maintenance"),
+        (418, "", "HTTP 418"),
+    ],
+)
+def test_every_refusal_says_what_to_do(status, message, said):
+    assert said in friendly_http_error(status, json.dumps({"error": {"message": message}}).encode())
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"message": "Insufficient balance"},
+        {"message": "the quota is used up", "code": "insufficient_user_quota"},
+        {"message": "用户额度不足, 剩余额度: 0"},
+    ],
+)
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_an_empty_account_is_not_a_bad_key(status, error):
+    answer = (status, {"error": error})
+    opener, _ = provider(answer, answer)
+    result = check_connection(
+        "https://p.test/v1/models", "https://p.test/v1/chat/completions", "k", protocol_label="Chat", opener=opener
+    )
+    assert (result.key_rejected, result.auth_mode, result.endpoint_available) == (False, "bearer", True)
+    assert [note for note in result.notes if "no credit left" in note] == result.notes
+
+
+def test_a_key_refused_only_by_the_model_list_is_a_bad_key():
+    opener, _ = provider(BAD_KEY, (404, {"error": {"message": "no such page"}}))
+    result = check_connection(
+        "https://p.test/v1/models", "https://p.test/v1/chat/completions", "k", protocol_label="Chat", opener=opener
+    )
+    assert result.key_rejected

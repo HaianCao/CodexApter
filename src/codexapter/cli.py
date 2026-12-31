@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command in {"exec", "resume"}:
             extra = [args.command, *extra]
         return launch(config, provider, model, reasoning, extra)
-    except AdapterError as exc:
+    except (AdapterError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

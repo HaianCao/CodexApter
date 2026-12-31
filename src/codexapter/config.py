@@ -93,8 +93,8 @@ def _migrate_legacy_config(target: Path) -> Path:
                 with new_env.open("a", encoding="utf-8", newline="\n") as handle:
                     handle.write(("\n" if new_env.stat().st_size else "") + "\n".join(additions) + "\n")
             migrated_env = True
-        except OSError:
-            pass
+        except (OSError, ValueError):
+            pass  # The old files stay as they are.
     # An older file may name the standard key file explicitly.
     try:
         raw = tomllib.loads(target.read_text(encoding="utf-8"))
@@ -104,8 +104,8 @@ def _migrate_legacy_config(target: Path) -> Path:
             target.write_text(
                 re.sub(r"(?m)^env_file\s*=.*$", lambda _match: new_line, content, count=1), encoding="utf-8"
             )
-    except (OSError, tomllib.TOMLDecodeError, TypeError):
-        pass
+    except (OSError, ValueError, TypeError):
+        pass  # Loading the settings reports it.
     if not old_env.exists() or migrated_env:
         legacy.unlink(missing_ok=True)
     if migrated_env:

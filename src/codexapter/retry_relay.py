@@ -43,8 +43,13 @@ from urllib.parse import urlsplit
 
 from protoverta.adaptation import AdaptedRequest, RequestAdapter
 from protoverta.cli_notices import Answer, ClientWait, failure_answer, request_key, shows_waits, wait_answer
+from protoverta.compression import uncompressed
+from protoverta.core import Protocol
 from protoverta.error_classes import RetryPolicy, classify, describe, error_detail, prompt_too_long
+from protoverta.lenient_stream import json_answer, native_events
+from protoverta.native_answer import AnswerCompleter
 from protoverta.retry import RetryRun, RetryState, read_until_output, useful_to_client
+from protoverta.sse import SSEEvent, SSEParser, encode_sse
 
 from .retry_log import RetryLog
 
@@ -85,6 +90,7 @@ _CHUNK = 65536
 _SILENT = "The provider accepted the request but sent no answer for {}s. Try again, or choose another model."
 #: A stream that still has no output after this much is passed on as it is.
 _LONGEST_START = 8 * 1024 * 1024
+_LONGEST_EVENT = 64 * 1024 * 1024
 
 
 def _compactable_error(
@@ -105,6 +111,16 @@ def _compactable_error(
         return json.dumps({"type": "error", "error": error}).encode()
     error = {"type": "invalid_request_error", "code": "context_length_exceeded", "message": message}
     return json.dumps({"error": error}).encode()
+
+
+def _asks_for_stream(body: bytes) -> bool:
+    if _STREAMING.search(body) is None:
+        return False
+    try:
+        request = json.loads(body)
+    except (ValueError, RecursionError):
+        return True
+    return isinstance(request, dict) and request.get("stream") is True  # Tool input may hold the word too.
 
 
 def _watched_request(protocol: str, body: bytes) -> Callable[[], str] | None:
@@ -129,6 +145,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, *_args: Any) -> None:
         return None
+
+
+def _completed(completer: AnswerCompleter, events: list[SSEEvent]) -> bytes:
+    """The bytes of ``events`` with the fields the CLI requires."""
+    return b"".join(
+        encode_sse(ready.event, ready.data, id=ready.id) for event in events for ready in completer.feed(event)
+    )
 
 
 class _ClientGone(Exception):
@@ -235,7 +258,7 @@ class _Handler(BaseHTTPRequestHandler):
         log = self.server.log
         protocol, state = self.server.protocol, self.server.state
         generation = self.command == "POST" and path.endswith(f"/{protocol}")
-        self._streaming = generation and _STREAMING.search(body) is not None
+        self._streaming = generation and _asks_for_stream(body)
         key = _watched_request(protocol, body) if self._streaming else None
         run = RetryRun(
             self.server.policy,
@@ -275,8 +298,11 @@ class _Handler(BaseHTTPRequestHandler):
         may_ask_again = limit < UPSTREAM_TIMEOUT_SECONDS
         payload = b""
         try:
-            response = server.opener.open(request, timeout=limit)
-            streaming = "text/event-stream" in response.headers.get("Content-Type", "")
+            response = uncompressed(server.opener.open(request, timeout=limit))
+            content_type = response.headers.get("Content-Type", "").lower()
+            # Some providers ignore the wish for a stream and send the whole answer as JSON.
+            whole = self._streaming and "json" in content_type
+            streaming = whole or "text/event-stream" in content_type
             if not streaming:
                 with response:
                     payload = response.read()
@@ -310,7 +336,10 @@ class _Handler(BaseHTTPRequestHandler):
             if verdict == "ok":
                 _allow_pauses(response)
                 self._accepted(run, adapted)
-                self._stream(response, prefix)
+                if whole and prefix.lstrip().startswith(b"{"):
+                    self._send_as_stream(response, prefix)
+                else:
+                    self._stream(response, prefix)
                 return False
             response.close()  # Not held open while waiting for the next attempt.
             if data is not None and adapted is not None and adapted.refused(None, data):
@@ -335,7 +364,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Handle an HTTP error status; True to send the request again."""
         payload = b""
         with error, contextlib.suppress(OSError, http.client.HTTPException):
-            payload = error.read()
+            payload = uncompressed(error).read()
         if 300 <= error.code < 400:
             run.give_up(f"redirect refused (HTTP {error.code})")
             self._send_error(
@@ -418,16 +447,42 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def _send_as_stream(self, response: http.client.HTTPResponse, prefix: bytes) -> None:
+        """Send a whole JSON answer as the stream the CLI asked for."""
+        payload = prefix
+        headers: Any = response.headers
+        with contextlib.suppress(OSError, http.client.HTTPException):
+            payload += response.read()
+        # A malformed answer is passed on as it is.
+        with contextlib.suppress(ValueError, TypeError, KeyError, AttributeError):
+            events = native_events(json_answer(payload), Protocol(self.server.protocol))
+            payload = _completed(AnswerCompleter(self.server.protocol), events)
+            headers = {"Content-Type": "text/event-stream"}
+        self._send(response.status, headers, payload)
+
     def _stream(self, response: http.client.HTTPResponse, prefix: bytes) -> None:
         self.send_response(response.status)
         self._headers(response.headers, final=False)
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(prefix)
-        self.wfile.flush()
-        try:
-            while chunk := response.read1(_CHUNK):
-                self.wfile.write(chunk)
-                self.wfile.flush()
-        except (OSError, http.client.HTTPException):
-            pass  # The CLI sees the truncated stream and reports it.
+        parser = SSEParser(max_event_chars=_LONGEST_EVENT, errors="replace")
+        completer = AnswerCompleter(self.server.protocol)
+        chunk = prefix
+
+        def read() -> bytes:
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                return response.read1(_CHUNK)
+            return b""  # Of an answer that is cut here, the CLI sees no end and reports it.
+
+        with contextlib.suppress(OSError, ValueError):  # The CLI is gone, or an event is too long.
+            while chunk:
+                events = _completed(completer, parser.feed(chunk))
+                if events or chunk.lstrip().startswith(b":"):
+                    self.wfile.write(events or b": keepalive\n\n")
+                    self.wfile.flush()
+                chunk = read()
+            for event in parser.feed(b"\n\n"):  # The last blank line may be missing.
+                with contextlib.suppress(ValueError):
+                    json.loads(event.data)  # Half an event is not sent.
+                    self.wfile.write(_completed(completer, [event]))
+            self.wfile.write(b"".join(encode_sse(event.event, event.data) for event in completer.finish()))

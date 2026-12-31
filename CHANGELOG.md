@@ -3,6 +3,21 @@
 All notable changes to CodexApter are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-31
+
+Requires Protoverta 0.6.0; the installer pins and verifies its wheel.
+It completes answers with missing parts, keeps parallel tool calls apart and lets a
+conversation go on after a switch to a stricter provider.
+
+### Fixed
+- With a direct connection, a provider that answers with plain JSON instead of a stream works. Codex used to ask for the same answer again and again.
+- With a direct connection, a finished answer without an ID, token total or usage details is accepted. Codex used to ask up to nine times for an answer it already had.
+- With a direct connection, a finished answer counts as finished when the connection then breaks, and answers that a proxy compressed unasked are read.
+- Setup accepts the key of an account without credit and says that it needs credit. It used to call the key wrong and refuse to save it.
+- With a direct connection, a tool call that only the last event of an answer holds is no longer lost.
+- The model list and the connection check of setup work when a proxy compresses the answers.
+- Settings and key files of the old codex-ai name that cannot be read are reported in one sentence instead of a Python traceback.
+
 ## [0.4.0] - 2026-12-26
 
 Requires Protoverta 0.5.0; the installer pins and verifies its wheel.

@@ -1,6 +1,6 @@
 """Setup-time connection checks: which auth header works and whether the endpoint exists.
 
-Shared verbatim by ClaudApter and CodexApter. The checks never generate text,
+Shared verbatim by the launchers. The checks never generate text,
 so they cost nothing: ``GET <models>`` with the key, and ``POST <endpoint>``
 with an empty JSON body (a provider that has the endpoint answers 400/422,
 one that does not answers 404/405). Redirects are refused so the key never
@@ -28,11 +28,23 @@ USER_AGENT = f"{__package__}/{__version__}"
 _ANTHROPIC_VERSION = "2023-06-01"
 # Providers that serve official CLIs only answer other clients with this.
 _OFFICIAL_CLIENT_ONLY = ("unauthorized client",)
+_NO_CREDIT = re.compile(
+    r"insufficient[ _](\w{1,20}[ _]){0,2}(credit|quota|balance|funds)|out of credit|额度不足|余额不足", re.IGNORECASE
+)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise urllib.error.HTTPError(req.full_url, code, "redirects are not followed", headers, fp)
+
+
+def uncompressed(response: Any) -> Any:
+    """The answer in plain form, also when a proxy compressed it unasked."""
+    try:
+        from protoverta import compression
+    except ImportError:  # A broken install must still open the setup page.
+        return response
+    return compression.uncompressed(response)
 
 
 def _headers(style: str, token: str, messages: bool) -> dict[str, str]:
@@ -50,6 +62,17 @@ def _message(raw: bytes) -> str:
     error = payload.get("error") if isinstance(payload, dict) else None
     text = error.get("message") if isinstance(error, dict) else error
     return text[:200].encode("utf-8", "replace").decode() if isinstance(text, str) else ""
+
+
+def _no_credit(status: int | None, raw: bytes) -> bool:
+    """The key is fine and its account is empty; many gateways answer 401 or 403 for that too."""
+    if status not in (401, 402, 403, 429):
+        return False
+    try:
+        text = json.dumps(json.loads(raw), ensure_ascii=False)  # Without the escapes of other scripts.
+    except (ValueError, RecursionError):
+        text = raw.decode("utf-8", "replace")
+    return status == 402 or _NO_CREDIT.search(text) is not None
 
 
 def _web_page(raw: bytes) -> bool:
@@ -116,11 +139,11 @@ def friendly_http_error(status: int, raw: bytes = b"") -> str:
         return _FIREWALL + " Enter the model ID yourself."
     if _api_switched_off(status, raw):
         return f"The provider refused this request (HTTP {status}).{_provider_says(raw)}"
+    if _no_credit(status, raw):
+        return f"The provider reports no credit or quota left (HTTP {status}). Top up the account, then try again."
     if status in (401, 403):
         return f"The provider rejected the API key (HTTP {status}). Edit the provider and paste a valid key."
-    if status == 402 or any(
-        word in message for word in ("insufficient credit", "insufficient quota", "insufficient balance", "billing")
-    ):
+    if "billing" in message:
         return f"The provider reports no credit or quota left (HTTP {status}). Top up the account, then try again."
     if status == 404:
         return "This provider has no model list at this address (HTTP 404). Enter the model ID yourself, or check the base URL."
@@ -167,21 +190,20 @@ class _Check:
         self.messages = messages
         self.open_url = open_url
         self.result = ProbeResult()
-        self.web_page = self.firewall = False
+        self.web_page = self.firewall = self.no_credit = False
         self.explanation = ""
 
     def request(
         self, method: str, url: str, headers: dict[str, str], body: bytes | None = None
     ) -> tuple[int | None, bytes]:
         try:
-            with self.open_url(
-                urllib.request.Request(url, data=body, headers=headers, method=method), timeout=TIMEOUT_SECONDS
-            ) as response:
+            request = urllib.request.Request(url, data=body, headers=headers, method=method)
+            with uncompressed(self.open_url(request, timeout=TIMEOUT_SECONDS)) as response:
                 return response.status, response.read(4096)
         except urllib.error.HTTPError as error:
             raw = b""
             with error, contextlib.suppress(OSError, HTTPException):
-                raw = error.read(4096) if error.fp is not None else b""
+                raw = uncompressed(error).read(4096) if error.fp is not None else b""
             return error.code, raw
         except (urllib.error.URLError, OSError, ValueError, HTTPException):
             return None, b""
@@ -218,6 +240,13 @@ class _Check:
                 status = 400  # What other providers answer to an empty request.
             if status is not None and status >= 500:
                 self.explanation = _provider_says(raw)
+            if _no_credit(status, raw):
+                if not self.no_credit:
+                    self.result.notes.append(
+                        "The key works, but its account has no credit left. Top it up before you start."
+                    )
+                self.no_credit = True
+                return style, status, rejected
             if status in (401, 403):
                 if self.official_only(raw):
                     return None, status, 0
@@ -324,7 +353,7 @@ def find_api(
     """
     guesses = _address_guesses(base_url)
     usual = guesses[min(1, len(guesses) - 1)]  # With /v1, unless the address has a version.
-    first: ProbeResult | None = None
+    learned: list[ProbeResult] = []
     for base in guesses:
 
         def check(protocol: str, base: str = base) -> ProbeResult:
@@ -341,8 +370,8 @@ def find_api(
         for result in results.values():
             if result.endpoint_available is None:
                 return usual, None, result
-        first = first or next(iter(results.values()))
-    assert first is not None
+        learned.extend(results.values())
+    first = learned[0]
     advice = "Check the base URL in the provider's documentation; it usually ends with /v1."
     first.notes = [f"No supported API was found at this address. {advice}"]
     return usual, None, first
