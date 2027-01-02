@@ -40,3 +40,5 @@ Look for "OpenAI-compatible" or "Anthropic-compatible" in the provider's documen
 ## Choosing a model
 
 Codex reads files, edits them and runs commands by calling tools, so pick a model that supports **tool calling** and has a large context window, preferably 128,000 tokens or more. Prices, free allowances and rate limits are set by the provider; check its website before long sessions.
+
+A free model does not make everything free: OpenRouter [charges separately for web searches](https://openrouter.ai/docs/guides/features/plugins/web-search). To keep Codex from searching the web, start it with `codex-ca run -- -c web_search=disabled`.

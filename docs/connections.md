@@ -14,7 +14,7 @@ Providers support different parts of the same API. When one refuses a request, C
 
 ## What cannot be fixed automatically
 
-- **Web search** built into Codex runs on the servers of its maker. Other providers usually do not have it, so it is left out; the rest of the session works.
+- **Web search** built into Codex runs on the provider's servers, and only over the Responses API. Where it is missing it is left out; the rest of the session works. Some platforms, such as OpenRouter, run the search and may charge for each one, [even with a free model](providers.md#choosing-a-model).
 - A refused key, a used-up allowance or an overloaded model. The error message says what to do.
 - A model that is too weak for Codex. Try another one from the list.
 
